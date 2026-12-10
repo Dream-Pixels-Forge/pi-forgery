@@ -47,6 +47,8 @@ import {
   progressBar,
   agentStatusCounts,
   agentUsageCells,
+  callRow,
+  visibleCalls,
 } from "./format";
 
 type DashboardView = "activity" | "settings";
@@ -424,6 +426,9 @@ export class ForgeryDashboard implements Component, Focusable {
       width,
     );
     const subgoalLines = this.#renderSubgoalLines(subgoals, theme, frame);
+    const callLines = visibleCalls(focus.calls ?? [], agents.length > 0).map((c) =>
+      callRow(theme, c, width - 4, snap.now, frame),
+    );
 
     // Height-aware layout: compute rows available for panes after header/summary.
     const headerLines = tabBar.length > 0 ? tabBar.length + 1 : 0;
@@ -436,6 +441,14 @@ export class ForgeryDashboard implements Component, Focusable {
     lines.push(...agentScroll);
     if (agentScroll.length > 0 && subgoalScroll.length > 0) lines.push("");
     lines.push(...subgoalScroll);
+    if (callLines.length > 0) {
+      if (agentScroll.length > 0 || subgoalScroll.length > 0) lines.push("");
+      const callScroll = this.#scrollPane(callLines, paneRows);
+      lines.push(...callScroll);
+      if (callScroll.length < callLines.length) {
+        lines.push(theme.fg("muted", `  ↓ ${callLines.length - callScroll.length} more calls`));
+      }
+    }
     if (agentScroll.length < agentLines.length) {
       lines.push(theme.fg("muted", `  ↓ ${agentLines.length - agentScroll.length} more`));
     }
@@ -550,8 +563,10 @@ export class ForgeryDashboard implements Component, Focusable {
     const totalAgents = agents.length;
     if (totalAgents > 0) {
       const chipStr = agentChips.length > 0 ? agentChips.join(" ") : String(totalAgents);
-      parts.push(`${totalAgents} agents (${chipStr})`);
+      parts.push(`${totalAgents} ${totalAgents === 1 ? "agent" : "agents"} (${chipStr})`);
     }
+    const nCalls = focus.calls?.length ?? 0;
+    if (nCalls > 0) parts.push(`${nCalls} ${nCalls === 1 ? "call" : "calls"}`);
     if (tokens > 0) parts.push(theme.fg("dim", `${formatTokens(tokens)} tok`));
     if (cost > 0) parts.push(theme.fg("dim", formatCost(cost)));
     if (elapsed !== undefined) parts.push(theme.fg("dim", formatDuration(elapsed)));
