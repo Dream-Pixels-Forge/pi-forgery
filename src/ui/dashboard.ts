@@ -388,9 +388,10 @@ export class ForgeryDashboard implements Component, Focusable {
 
     const lines: string[] = [];
 
-    // Tab bar: every run, active highlighted with ‹ ›.
-    lines.push(...this.#renderTabBar(width, runs, this.runIndex, theme, snap));
-    lines.push("");
+    // Tab bar only when there is more than one run to switch between;
+    // with one run the summary below already names it (goal 41 A6).
+    const tabBar = this.#renderTabBar(width - 4, runs, this.runIndex, theme, snap);
+    if (tabBar.length > 0) lines.push(...tabBar, "");
 
     if (!focus) {
       lines.push(theme.fg("dim", "no runs yet"));
@@ -424,7 +425,7 @@ export class ForgeryDashboard implements Component, Focusable {
     const subgoalLines = this.#renderSubgoalLines(subgoals, theme, frame);
 
     // Height-aware layout: compute rows available for panes after header/summary.
-    const headerLines = this.#renderTabBar(width, runs, this.runIndex, theme, snap).length + 1;
+    const headerLines = tabBar.length > 0 ? tabBar.length + 1 : 0;
     const summaryLines = this.#renderSummary(width, focus, snap, theme).length + 1;
     const hintLines = 1;
     const paneRows = Math.max(3, this.rows - headerLines - summaryLines - hintLines - 2);
@@ -470,6 +471,7 @@ export class ForgeryDashboard implements Component, Focusable {
     theme: Theme,
     snap: ForgerySnapshot,
   ): string[] {
+    if (runs.length <= 1) return [];
     const shown = runs.slice(0, 6);
     const parts: string[] = [];
     shown.forEach((run, i) => {
@@ -529,7 +531,9 @@ export class ForgeryDashboard implements Component, Focusable {
       : undefined;
 
     // ── Line 1: goal label (truncated to width) ──────────────────────
-    const statusGl = colorStatus(theme, focus.status);
+    // One spinner frame per paint, shared with the agent rows (goal 41 A7).
+    const frame = Math.floor(snap.now / 80) % 10;
+    const statusGl = renderStatus(theme, focus.status, frame, true);
     const goalLabel = `${statusGl} ${theme.fg("text", theme.bold(focus.name ?? "untitled"))}`;
     lines.push(fit(goalLabel, width));
 
@@ -540,7 +544,7 @@ export class ForgeryDashboard implements Component, Focusable {
     }
     // Agent chips — one per status present; always sums to the total.
     const agentChips = agentStatusCounts(agents).map(
-      ({ status, count }) => `${count}${colorStatus(theme, status)}`,
+      ({ status, count }) => `${count}${renderStatus(theme, status, frame, true)}`,
     );
     const totalAgents = agents.length;
     if (totalAgents > 0) {
@@ -664,19 +668,21 @@ export class ForgeryDashboard implements Component, Focusable {
       const elapsed = agentElapsed(agent, snap.now);
       const time   = elapsed !== undefined ? formatDuration(elapsed) : "—";
 
-      const optText: Record<Opt, string> = { turns, calls, tokens, cost };
+      // Completed rows are muted cell by cell: wrapping the whole row would be
+      // cancelled by the first inner reset (dead colour codes, goal 41 A3).
+      const muted = (t: string) => (agent.status === "completed" ? theme.fg("muted", t) : t);
+      const optText: Record<Opt, string> = {
+        turns: muted(turns), calls: muted(calls), tokens: muted(tokens), cost: muted(cost),
+      };
       const cells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
         { text: glyph,    width: glyphW },
         { text: name,     width: nameW },
         { text: activity, width: activityW },
         ...optCols.map((c) => ({ text: optText[c], width: OPT_W[c], align: "right" as const })),
-        { text: time,     width: timeW,   align: "right" },
+        { text: muted(time), width: timeW, align: "right" },
       ];
 
-      let row = cols(cells, gap);
-      if (agent.status === "completed") {
-        row = theme.fg("muted", row);
-      }
+      const row = cols(cells, gap);
       lines.push(`${gutter} ${row}`);
     });
     return lines;

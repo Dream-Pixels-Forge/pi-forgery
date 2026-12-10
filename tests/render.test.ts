@@ -615,8 +615,8 @@ test("ForgeryDashboard: ? opens help overlay, any key closes", () => {
   assert.equal((dash as any).helpOpen, false, "any key closes help");
 });
 
-test("ForgeryDashboard: help bar present in activity view", () => {
-  const { dash } = dashboardWithRuns(["run-a"]);
+test("ForgeryDashboard: tab bar shown when there are several runs", () => {
+  const { dash } = dashboardWithRuns(["run-a", "run-b"]);
   const lines = dash.render(120);
   assert.ok(lines.some((l) => l.includes("run-a")), "tab bar shows run name");
   assert.ok(lines.some((l) => l.includes("›")), "tab bar shows tab glyphs");
