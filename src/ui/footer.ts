@@ -26,8 +26,10 @@ import {
   formatTokens,
   formatStatusMetrics,
   formatStatusSummary,
+  formatStopState,
   progressBar,
   renderStatus,
+  runStopState,
   shortenCwd,
   shortModel,
   statusGlyph,
@@ -50,7 +52,15 @@ export interface ForgeryFooterContext {
   /** CI status: "passing" | "failing" | "running" | "none", or null. */
   ciStatus: () => string | null;
   /** Budget status for the active run: { pctUsed, overSoft, overHard }. */
-  budgetStatus: () => { pctUsed: number; overSoft: boolean; overHard: boolean } | null;
+  budgetStatus: () => {
+    pctUsed: number;
+    overSoft: boolean;
+    overHard: boolean;
+    /** Spent so far (USD); with `max`, the footer shows `$spent / $max`. */
+    spent?: number;
+    /** Run budget (USD); 0 or absent means no budget. */
+    max?: number;
+  } | null;
   /** Working directory of the current session, or undefined when unknown. */
   cwd: () => string | undefined;
 }
@@ -233,21 +243,27 @@ export class ForgeryFooter implements Component {
       },
     });
 
-    // Budget alert (priority 0 — survives at any width).
+    // Budget: `$spent / $budget` whenever the run has one (goal 41 C3).
+    // Dim below the warning threshold; warning ≥ soft (80 %), error ≥ 100 %.
+    // Over the soft threshold it is an alert (priority 0 — survives any width).
+    const bs = this.#readBudgetStatus();
     segs.push({
       id: "budget",
-      priority: 0,
+      priority: bs && (bs.overSoft || bs.overHard) ? 0 : 3,
       align: "right",
       minWidth: 10,
       render: () => {
-        const bs = this.#readBudgetStatus();
         if (!bs) return undefined;
-        if (bs.overHard) {
-          return theme.fg("error", `⚠ budget ${bs.pctUsed.toFixed(0)}%`);
+        const usd = (n: number) => `$${n.toFixed(2)}`;
+        if (bs.max !== undefined && bs.max > 0 && bs.spent !== undefined) {
+          const text = `${usd(bs.spent)} / ${usd(bs.max)}`;
+          if (bs.overHard) return theme.fg("error", `⚠ ${text}`);
+          if (bs.overSoft) return theme.fg("warning", `⚠ ${text}`);
+          return theme.fg("dim", text);
         }
-        if (bs.overSoft) {
-          return theme.fg("warning", `⚠ budget ${bs.pctUsed.toFixed(0)}%`);
-        }
+        // Older accessors without amounts: percentage alert only.
+        if (bs.overHard) return theme.fg("error", `⚠ budget ${bs.pctUsed.toFixed(0)}%`);
+        if (bs.overSoft) return theme.fg("warning", `⚠ budget ${bs.pctUsed.toFixed(0)}%`);
         return undefined;
       },
     });
@@ -256,17 +272,26 @@ export class ForgeryFooter implements Component {
     // Duration shows elapsed time for an active run, wall time for a finished one.
     segs.push({
       id: "run",
-      priority: active ? 1 : recent ? 2 : 4,
+      // A just-stopped run keeps active priority: "why did it stop" matters.
+      priority: active || (recent && runStopState(recent, snap.agents)) ? 1 : recent ? 2 : 4,
       align: "right",
       minWidth: 8,
       render: () => {
         const target = active ?? recent;
         if (!target) return undefined;
+        const summary = summarizeStatus(snap, this.clock);
         const glyph = active
           ? renderStatus(theme, "running", Math.floor(this.clock() / 80) % 10, this.#animations)
-          : colorStatusForSnapshot(target.status, theme);
-        const metrics = formatStatusMetrics(summarizeStatus(snap, this.clock));
-        const statusText = active ? "" : ` ${target.status}`;
+          : summary.stop
+            ? theme.fg(summary.stop.exiting > 0 ? "warning" : "muted", summary.glyph)
+            : colorStatusForSnapshot(target.status, theme);
+        const metrics = formatStatusMetrics(summary);
+        // Aborted runs say how they are winding down (goal 41 C1).
+        const statusText = active
+          ? ""
+          : summary.stop
+            ? ` ${formatStopState(summary.stop)}`
+            : ` ${target.status}`;
         return theme.fg(
           "text",
           `${glyph} ${theme.bold(target.name)}${metrics ? ` · ${metrics}` : ""}${statusText}`,
@@ -307,27 +332,26 @@ export class ForgeryFooter implements Component {
       }
     }
 
-    // Still overflowing: drop segments by priority (right group first,
-    // lowest priority = highest number dropped first), keeping alerts.
-    const droppable = [...measured].filter((s) => s.priority > 0);
-    droppable.sort((a, b) => b.priority - a.priority);
+    // Still overflowing: keep alerts (priority 0), then add the remaining
+    // segments most-important first (lowest number), skipping any that do
+    // not fit. Original left/right order is preserved in the output.
+    const lineOf = (segsIn: typeof measured): string =>
+      joinWithGap(
+        [...segsIn]
+          .sort((a, b) => measured.indexOf(a) - measured.indexOf(b))
+          .filter((s) => s.rendered)
+          .sort((a, b) => (a.align === b.align ? 0 : a.align === "left" ? -1 : 1))
+          .map((s) => s.rendered),
+      );
     let kept = measured.filter((s) => s.priority === 0);
+    const droppable = measured
+      .filter((s) => s.priority > 0)
+      .sort((a, b) => a.priority - b.priority || measured.indexOf(a) - measured.indexOf(b));
     for (const seg of droppable) {
       const trial = [...kept, seg];
-      const l = joinWithGap(trial.filter((s) => s.align === "left" && s.rendered).map((s) => s.rendered));
-      const r = joinWithGap(trial.filter((s) => s.align === "right" && s.rendered).map((s) => s.rendered));
-      const trialLine = joinWithGap([l, r].filter(Boolean));
-      if (vw(trialLine) <= width) {
-        kept = trial;
-        break;
-      }
-      kept = trial;
+      if (vw(lineOf(trial)) <= width) kept = trial;
     }
-
-    const finalLeft = kept.filter((s) => s.align === "left" && s.rendered).map((s) => s.rendered);
-    const finalRight = kept.filter((s) => s.align === "right" && s.rendered).map((s) => s.rendered);
-    const finalLine = joinWithGap([...finalLeft, ...finalRight]);
-    return [fit(finalLine, width)];
+    return [fit(lineOf(kept), width)];
   }
 
   /** Compact progress bar with thresholds: `ctx ▰▰▰▱ 72%`. */
@@ -359,7 +383,7 @@ export class ForgeryFooter implements Component {
   }
 
   /** Read live budget status, degrading on invalid context. */
-  #readBudgetStatus(): { pctUsed: number; overSoft: boolean; overHard: boolean } | null {
+  #readBudgetStatus(): ReturnType<ForgeryFooterContext["budgetStatus"]> {
     try {
       return this.footerCtx.budgetStatus();
     } catch {

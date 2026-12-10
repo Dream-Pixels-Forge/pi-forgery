@@ -607,6 +607,43 @@ export interface StatusSummary {
   subgoal?: { completed: number; total: number };
   /** Raw status string of the active/recent run. */
   status: string;
+  /** Set when the run was aborted (Esc, timeout, budget) rather than failing. */
+  stop?: RunStopState;
+}
+
+/** Error strings that mean a run was stopped on purpose, not that it failed. */
+const STOP_REASONS = new Set(["aborted", "timeout", "budget exceeded", "cancelled"]);
+
+/** How an aborted run is winding down, derived from real store state. */
+export interface RunStopState {
+  /** Why it stopped: "aborted" | "timeout" | "budget exceeded" | "cancelled". */
+  reason: string;
+  /** Agents of the run still marked running (their processes are exiting). */
+  exiting: number;
+  /** Agents of the run that ended as "stopped". */
+  killed: number;
+}
+
+/** Stop state for a finished run, or undefined when it was not aborted. */
+export function runStopState(
+  run: { id: string; status: string; error?: string },
+  agents: ReadonlyArray<{ runId?: string; status: string }>,
+): RunStopState | undefined {
+  if (run.status === "running" || run.status === "completed") return undefined;
+  if (!run.error || !STOP_REASONS.has(run.error)) return undefined;
+  const own = agents.filter((a) => a.runId === run.id);
+  return {
+    reason: run.error,
+    exiting: own.filter((a) => a.status === "running").length,
+    killed: own.filter((a) => a.status === "stopped").length,
+  };
+}
+
+/** "stopping… (1 agent exiting)" or "stopped: timeout · 2 agents killed". */
+export function formatStopState(stop: RunStopState): string {
+  const n = (k: number) => `${k} ${k === 1 ? "agent" : "agents"}`;
+  if (stop.exiting > 0) return `stopping… (${n(stop.exiting)} exiting)`;
+  return `stopped: ${stop.reason}${stop.killed > 0 ? ` · ${n(stop.killed)} killed` : ""}`;
 }
 
 /** Build a status summary purely from the activity snapshot and clock. */
@@ -633,9 +670,11 @@ export function summarizeStatus(
     const agentTokens = runAgents.reduce((n, a) => n + (a.usage?.input ?? 0) + (a.usage?.output ?? 0), 0);
     const agentCost = runAgents.reduce((n, a) => n + (a.usage?.cost ?? 0), 0);
     const nonZero = (n: number | undefined) => (n ? n : undefined);
+    const stop = active ? undefined : runStopState(target, snap.agents);
     return {
       active: active !== undefined,
-      glyph: statusGlyph(target.status),
+      glyph: statusGlyph(stop ? "stopped" : target.status),
+      stop,
       label: target.name,
       calls: target.calls.length,
       agents: runAgents.length,
@@ -689,6 +728,9 @@ export function formatStatusSummary(summary: StatusSummary): string {
   const metrics = formatStatusMetrics(summary);
   if (!summary.active) {
     if (!summary.status) return "forgery · idle";
+    if (summary.stop) {
+      return statusLine([`${summary.glyph} ${summary.label} ${formatStopState(summary.stop)}`, metrics]);
+    }
     return statusLine([`${summary.glyph} ${summary.label} ${summary.status}`, metrics]);
   }
   return statusLine([`${summary.glyph} ${summary.label}`, metrics]);
