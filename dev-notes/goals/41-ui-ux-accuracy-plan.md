@@ -1,0 +1,47 @@
+# Goal 41 — UI/UX accuracy & display plan
+
+Status: PLANNED (not started). Evidence: golden renders in `tests/fixtures/ui/`.
+Rule for every item: write/update the golden or unit test first (RED), then fix.
+
+## A. Display defects (visible today in goldens)
+
+| # | Defect | Evidence | Fix |
+|---|--------|----------|-----|
+| A1 | Dashboard frame overflows: every row ends in `…`, right border never drawn | `dashboard-*-{40,80,120}.txt` | Compute inner width as `width - 2 (borders) - 2 (padding)`; pad/truncate with `visibleWidth`, never `.length` |
+| A2 | Bottom border uses `╭` instead of `╰`/`╯` | last line of every dashboard golden | Separate `bottomBorder()`; golden asserts corners |
+| A3 | Redundant/leaky ANSI (`\e[37m\e[32m✓`, `\e[90m\e[90m⬤`) | five-mixed-agents | Single `style(token, role)` helper; strip nested opens; test "no SGR immediately followed by another SGR" |
+| A4 | Meaningless `⬤` header in status column | all agent tables | Blank header for the icon column |
+| A5 | Narrow widths truncate *every* column (`activ…`, `[queu…`) | `*-40.txt` | Priority-based column dropping: at <60 cols show icon·name·status·time only; <90 drop turns/calls |
+| A6 | Run title repeated 3× (tab, header, summary) | five-mixed-agents | Tab strip only when >1 run; header shows title once |
+| A7 | Two spinner frames in one paint (`⠋` vs `⠹`) | five-mixed-agents | One `spinnerFrame(now)` per render pass, passed down |
+
+## B. Accuracy defects (numbers that lie)
+
+| # | Defect | Evidence | Fix |
+|---|--------|----------|-----|
+| B1 | Summary `5 agents (1⠹ 1○ 1✓ 1✗)` sums to 4 — `stopped`/`timed_out`/`unavailable` not counted | five-mixed-agents | Summary derived from one exhaustive `countByStatus` (TS `satisfies Record<Status,…>`); invariant test: sum == total |
+| B2 | Footer says `0 calls · 0 tok` while 5 agents run | `footer-five-mixed-agents-*` | Footer aggregates calls + agent tokens/cost from the store, same source as dashboard |
+| B3 | Model id mangled: `claude opus 5 5` | all footers | `formatModel()` maps known ids → "Opus 5.5", fallback to raw id unchanged (never replace `-` with spaces blindly) |
+| B4 | Tokens/cost `—` for every agent even when usage known | dashboard tables | Show `…` while running, value when `usage` present, `—` only when truly unavailable; test each state |
+| B5 | Durations `<1s` frozen for running agents | all | Running rows use `now - startedAt` from the shared render clock |
+| B6 | Call/agent status could be mis-attributed (fixed in runtime by shared call ids, commit 6920c74) | — | Add a dashboard golden with parallel `pi.*` + `agents.*` calls to lock it |
+
+## C. UX improvements
+
+1. **Abort feedback** — when Esc/timeout aborts, show `⊘ stopping…` until child processes exit, then `⊘ stopped (n agents killed)`. Uses the new signal plumbing.
+2. **Failure first** — failed agents sort to top; error line (first 1 line of `error`) shown inline under the row, full text in details drawer.
+3. **Budget visibility** — footer shows `$spent / $budget` with colour at 80 % (warn) and 100 % (hard).
+4. **Empty/idle states** — explicit copy ("No runs yet — forgery_exec activity appears here") instead of blank panes.
+5. **Help overlay** generated from the real keymap so `?` can never drift from bindings.
+6. **Accessibility** — every status has a glyph *and* a word in details; never colour-only; respects `NO_COLOR`.
+
+## D. Verification gates
+
+- Golden matrix stays at widths 40/80/120; add 60 and a `NO_COLOR` variant.
+- New invariant tests: frame width == terminal width for every line (via `visibleWidth`); status counts sum to total; no nested SGR.
+- Manual check: run `/forgery` in a real Pi session with 3 parallel agents, screenshot at 80 and 120 cols, compare with goldens.
+
+## Order
+
+B1 → B2 → B3 (accuracy, small) → A1/A2 (frame) → A5 (responsive) → A3/A4/A6/A7 → B4/B5 → C1–C6.
+Each item is its own `fix/` or `feat/` branch + PR; goal-met audit before marking done.
