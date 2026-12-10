@@ -32,7 +32,6 @@ test("B6 parallel calls: footer and widget show the real call count", () => {
 // nor the calls of a run that has host calls but no agents/subgoals.
 test(
   "B6 parallel calls: dashboard shows the real call count",
-  { todo: "dashboard does not surface host calls (follow-up)" },
   () => {
     const { snap, ctx } = scenario("parallel-calls");
     const dash = renderSurface("dashboard", snap, ctx, 120).map(stripTheme).join("\n");

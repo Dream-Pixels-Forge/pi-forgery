@@ -1,6 +1,6 @@
 # Goal 41 — UI/UX accuracy & display plan
 
-Status: IN PROGRESS — B1–B3 done (PR #30), A1/A2 done (PR #31), A4/A5/A8/B7 done (PR #32), A3/A6/A7 done (PR #33), B6 locked by the parallel-calls golden; gap found: dashboard/widget do not list host calls (B8). Evidence: golden renders in `tests/fixtures/ui/`.
+Status: IN PROGRESS — B1–B3 done (PR #30), A1/A2 done (PR #31), A4/A5/A8/B7 done (PR #32), A3/A6/A7 done (PR #33), B6 locked by the parallel-calls golden; gap found: dashboard/widget do not list host calls (B8). Evidence: golden renders in `tests/fixtures/ui/`, B8/B9 done (PR #37).
 Rule for every item: write/update the golden or unit test first (RED), then fix.
 
 ## A. Display defects (visible today in goldens)
@@ -26,6 +26,8 @@ Rule for every item: write/update the golden or unit test first (RED), then fix.
 | B4 | Tokens/cost `—` for every agent even when usage known | dashboard tables | Show `…` while running, value when `usage` present, `—` only when truly unavailable; test each state |
 | B5 | Durations `<1s` frozen for running agents | all | Running rows use `now - startedAt` from the shared render clock |
 | B7 | Widget title still reads `0 calls` (own summary path, not `formatStatusMetrics`) | `widget-*` goldens | Route widget title through `summarizeStatus`/`formatStatusMetrics` |
+| B8 | Run with host calls but no agents renders empty (no count, no calls) | `dashboard-parallel-calls-*` | Calls pane in dashboard + widget body via shared `callRow`; summary shows `N calls` |
+| B9 | Summary says `1 agents` | `dashboard-one-running-agent-*` | Singular/plural |
 | B6 | Call/agent status could be mis-attributed (fixed in runtime by shared call ids, commit 6920c74) | — | Add a dashboard golden with parallel `pi.*` + `agents.*` calls to lock it |
 
 ## C. UX improvements

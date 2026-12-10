@@ -519,6 +519,47 @@ export function agentStatusCounts(
   return ordered.map((status) => ({ status, count: counts.get(status)! }));
 }
 
+/** One host call as an aligned row: glyph · label · error/preview · time.
+ *  `width` is the full row width including the 2-col indent. */
+export function callRow(
+  theme: Theme,
+  call: {
+    ref: string; label?: string; status: UiStatus; error?: string; preview?: string;
+    startedAt: number; finishedAt?: number;
+  },
+  width: number,
+  now: number,
+  frame: number,
+): string {
+  const glyph = renderStatus(theme, call.status, frame, true);
+  const label = call.label || call.ref;
+  const detail = call.error
+    ? theme.fg("error", oneLine(call.error))
+    : call.preview
+      ? theme.fg("dim", oneLine(call.preview))
+      : "";
+  const elapsed = (call.finishedAt ?? now) - call.startedAt;
+  const time = formatDuration(Math.max(0, elapsed));
+  const budget = Math.max(0, width - 2);
+  const timeW = 5;
+  const labelW = Math.min(Math.max(8, vw(label)), Math.max(8, Math.floor(budget * 0.4)));
+  const detailW = Math.max(0, budget - 2 - labelW - timeW - 3);
+  const cells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
+    { text: glyph, width: 2 },
+    { text: label, width: labelW },
+    { text: detail, width: detailW },
+    { text: time, width: timeW, align: "right" },
+  ];
+  return fit(`  ${cols(cells, 1)}`, width);
+}
+
+/** Calls worth listing for a run: all of them when the run has no agent
+ *  records (otherwise `agents.*` calls would vanish), else only non-agent
+ *  calls, since agents already have their own table. */
+export function visibleCalls<C extends { kind: string }>(calls: C[], hasAgents: boolean): C[] {
+  return hasAgents ? calls.filter((c) => c.kind !== "agent") : calls;
+}
+
 /** Colored status glyph using a pi-coding-agent Theme (static, no animation). */
 export function colorStatus(theme: Theme, status: UiStatus): string {
   const style = STATUS_STYLE[status];

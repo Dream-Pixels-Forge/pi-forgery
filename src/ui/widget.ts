@@ -32,6 +32,8 @@ import {
   truncate,
   formatStatusMetrics,
   summarizeStatus,
+  callRow,
+  visibleCalls,
 } from "./format";
 
 export const FORGERY_WIDGET_FOCUS_HINT = "focus + expand participant";
@@ -348,6 +350,14 @@ export class ForgeryWidget implements Component, Focusable {
         lines.push(fit(theme.fg("muted", `  … +${agentRows.more} more (⏎ dashboard)`), width));
         remaining -= 1;
       }
+    }
+    // Runs without agents: list their host calls so the card isn't empty (goal 41 B8).
+    if (runAgents.length === 0 && remaining > 0) {
+      const run = snap.runs.find((r) => r.status === "running");
+      const calls = visibleCalls(run?.calls ?? [], false);
+      const shown = calls.slice(-remaining); // newest calls fit last
+      for (const c of shown) lines.push(callRow(theme, c, width, snap.now, frame));
+      remaining -= shown.length;
     }
     // Expanded transcript pane for the focused row.
     if (this.expandedId && remaining > 0) {
