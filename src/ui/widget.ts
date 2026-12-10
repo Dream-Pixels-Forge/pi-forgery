@@ -261,7 +261,10 @@ export class ForgeryWidget implements Component, Focusable {
       this.#lastRendered = [];
       return [];
     }
-    if (!this.#dirty) return this.#lastRendered;
+    // Live content (spinners, elapsed time) changes with the clock even when
+    // the store does not, so never serve the cache while anything runs (B5).
+    const live = active !== undefined || runAgents.some((a) => a.status === "running");
+    if (!this.#dirty && !live) return this.#lastRendered;
 
     const lines = this.#cardLines(
       theme,
@@ -273,8 +276,14 @@ export class ForgeryWidget implements Component, Focusable {
       selectedId,
       runAgents,
     );
+    // Same output as last time (e.g. live recompute within the same second):
+    // hand back the cached array so callers can skip the repaint.
+    const hash = this.#linesHash(lines);
+    if (!this.#dirty && width === this.#lastRenderWidth && hash === this.#lastRenderedHash) {
+      return this.#lastRendered;
+    }
     this.#lastRenderWidth = width;
-    this.#lastRenderedHash = this.#linesHash(lines);
+    this.#lastRenderedHash = hash;
     this.#lastRendered = lines;
     this.#dirty = false;
     return lines;
