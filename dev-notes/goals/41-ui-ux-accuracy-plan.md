@@ -1,6 +1,6 @@
 # Goal 41 — UI/UX accuracy & display plan
 
-Status: IN PROGRESS — B1–B3 done (PR #30), A1/A2 done (PR #31), A4/A5/A8/B7 done (PR #32), A3/A6/A7 done (PR #33), B6 locked by the parallel-calls golden; gap found: dashboard/widget do not list host calls (B8). Evidence: golden renders in `tests/fixtures/ui/`, B8/B9 done (PR #37).
+Status: IN PROGRESS — B1–B3 done (PR #30), A1/A2 done (PR #31), A4/A5/A8/B7 done (PR #32), A3/A6/A7 done (PR #33), B6 locked by the parallel-calls golden; gap found: dashboard/widget do not list host calls (B8). Evidence: golden renders in `tests/fixtures/ui/`, B8/B9 done (PR #37), C2/C4 done (PR #38).
 Rule for every item: write/update the golden or unit test first (RED), then fix.
 
 ## A. Display defects (visible today in goldens)

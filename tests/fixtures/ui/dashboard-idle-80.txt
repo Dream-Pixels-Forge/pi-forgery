@@ -1,4 +1,5 @@
 ╭───────────────────────────────── ⌗ /forgery ─────────────────────────────────╮
-│ [90mno runs yet[0m                                                                  │
+│ [0mNo runs yet — forgery_exec activity appears here.[0m                            │
+│ [90mAsk the agent to use forgery_exec; ? shows keys.[0m                             │
 │ [90mhost calls: 2 · agents: 0[0m                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────╯

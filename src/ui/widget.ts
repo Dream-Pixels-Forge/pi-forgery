@@ -393,7 +393,7 @@ export class ForgeryWidget implements Component, Focusable {
         width,
       );
     }
-    return fit(` ${theme.fg("dim", "forgery · idle")}`, width);
+    return fit(` ${theme.fg("dim", "forgery · idle — no runs yet · ctrl+alt+f dashboard")}`, width);
   }
 
   /** Finished-run summary card shown during the retention window. */
