@@ -45,6 +45,7 @@ import {
   renderStatus,
   vw,
   progressBar,
+  agentStatusCounts,
 } from "./format";
 
 type DashboardView = "activity" | "settings";
@@ -518,13 +519,6 @@ export class ForgeryDashboard implements Component, Focusable {
     const bar = progressBar(sgCompleted, sgTotal > 0 ? sgTotal : undefined, 12);
 
     const agents = snap.agents.filter((a) => a.runId === focus.id);
-    const aRunning   = agents.filter((a) => a.status === "running").length;
-    const aQueued    = agents.filter((a) => a.status === "queued").length;
-    const aCompleted = agents.filter((a) => a.status === "completed").length;
-    const aFailed    = agents.filter(
-      (a) => a.status === "failed" || a.status === "stopped" || a.status === "timed_out",
-    ).length;
-
     // Tokens/cost from active totals (best-effort) or run metrics
     const tokens = snap.activeTotals?.tokens ?? focus.metrics?.tokens ?? 0;
     const cost   = snap.activeTotals?.cost   ?? focus.metrics?.cost   ?? 0;
@@ -546,12 +540,10 @@ export class ForgeryDashboard implements Component, Focusable {
     if (sgTotal > 0) {
       parts.push(`${bar} ${sgCompleted}/${sgTotal} subgoals`);
     }
-    // Agent chips — only show non-zero values
-    const agentChips: string[] = [];
-    if (aRunning  > 0) agentChips.push(theme.fg("accent",  `${aRunning}⠹`));
-    if (aQueued   > 0) agentChips.push(theme.fg("dim",     `${aQueued}○`));
-    if (aCompleted > 0) agentChips.push(theme.fg("success", `${aCompleted}✓`));
-    if (aFailed   > 0) agentChips.push(theme.fg("error",   `${aFailed}✗`));
+    // Agent chips — one per status present; always sums to the total.
+    const agentChips = agentStatusCounts(agents).map(
+      ({ status, count }) => `${count}${colorStatus(theme, status)}`,
+    );
     const totalAgents = agents.length;
     if (totalAgents > 0) {
       const chipStr = agentChips.length > 0 ? agentChips.join(" ") : String(totalAgents);

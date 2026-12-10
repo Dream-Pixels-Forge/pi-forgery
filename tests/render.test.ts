@@ -151,7 +151,7 @@ test("ForgeryFooter: statusString() mirrors a compact line", () => {
 
   store.start("run-2", { name: "busy" });
   assert.match(footer.statusString(), /busy/);
-  assert.match(footer.statusString(), /0 calls/);
+  assert.doesNotMatch(footer.statusString(), /\b0 calls\b/, "zero counts are hidden");
 });
 
 test("ForgeryWidget: shouldShow true when a run is active", () => {
@@ -786,7 +786,7 @@ test("ForgeryFooter: two-line layout when segments overflow (SG-10)", () => {
   const lines = footer.render(40);
   assert.equal(lines.length, 2, "auto switches to two lines when overflowing");
   // Line 1 = session (model + branch), line 2 = activity (ctx + run).
-  assert.match(lines[0], /opus 5 5/);
+  assert.match(lines[0], /opus 5\.5/);
   assert.match(lines[0], /main/);
   assert.match(lines[1], /ctx/);
 });

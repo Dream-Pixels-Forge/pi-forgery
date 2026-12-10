@@ -106,18 +106,19 @@ test("effortMeter: 3-dot meter for known effort, empty for unknown", () => {
   assert.equal(effortMeter("weird"), "");
 });
 
-test("shortModel: strips date suffix, replaces hyphens with spaces", () => {
+test("shortModel: strips date suffix, joins version digits with dots", () => {
   const cases: Array<[string, string]> = [
-    ["anthropic/claude-opus-5-5-20261001", "claude opus 5 5"],
-    ["anthropic/claude-sonnet-4-5-20261001", "claude sonnet 4 5"],
+    ["anthropic/claude-opus-5-5-20261001", "claude opus 5.5"],
+    ["anthropic/claude-sonnet-4-5-20261001", "claude sonnet 4.5"],
     ["openai/gpt-5", "gpt 5"],
     ["openai/gpt-5-mini-20261001", "gpt 5 mini"],
     ["google/gemini-3-pro", "gemini 3 pro"],
-    ["gemini-2-0-flash", "gemini 2 0 flash"],
+    ["gemini-2-0-flash", "gemini 2.0 flash"],
     ["minimax/minimax-m3.1-flash", "minimax m3.1 flash"],
-    ["claude-3-7-sonnet-20261001", "claude 3 7 sonnet"],
+    ["claude-3-7-sonnet-20261001", "claude 3.7 sonnet"],
     ["gpt-4o", "gpt 4o"],
     ["unknown-model-xyz", "unknown model xyz"],
+    ["qwen-72-instruct", "qwen 72 instruct"],
   ];
   for (const [input, expected] of cases) {
     assert.equal(shortModel(input), expected, `shortModel(${input})`);
@@ -315,7 +316,7 @@ test("formatStatusSummary: call count uses singular and plural labels", () => {
   assert.equal(formatStatusSummary({ ...summary, calls: 2 }), "⠋ demo · 2 calls");
 });
 
-test("formatStatusSummary: zero cost is omitted", () => {
+test("formatStatusSummary: zero counts and cost are omitted", () => {
   const out = formatStatusSummary({
     active: true,
     glyph: "⠋",
@@ -326,7 +327,7 @@ test("formatStatusSummary: zero cost is omitted", () => {
     elapsed: undefined,
     status: "running",
   });
-  assert.equal(out, "⠋ demo · 0 calls · 0 tok");
+  assert.equal(out, "⠋ demo");
   assert.ok(!out.includes("—"), "zero cost must not render an em-dash segment");
 });
 

@@ -233,6 +233,8 @@ export function effortMeter(effort: string | null | undefined): string {
 export function shortModel(modelId: string): string {
   let name = modelId.includes("/") ? modelId.split("/").pop() ?? modelId : modelId;
   name = name.replace(/(?:-)?\d{8}$/, ""); // drop vendor date suffix
+  // Single-digit version parts are a dotted version: "opus-5-5" → "opus 5.5".
+  name = name.replace(/(?<![\w.])(\d)-(?=\d(?![\w.]))/g, "$1.");
   return name.replace(/-/g, " ");
 }
 
@@ -497,6 +499,24 @@ export function statusGlyph(status: UiStatus): string {
   return STATUS_STYLE[status].glyph;
 }
 
+const AGENT_STATUS_ORDER: UiStatus[] = [
+  "running", "queued", "completed", "failed", "timed_out", "stopped", "unavailable",
+];
+
+/** Per-status agent counts, non-zero only, in a stable order. Every status
+ *  is counted exactly once, so the counts always sum to `agents.length`. */
+export function agentStatusCounts(
+  agents: ReadonlyArray<{ status: string }>,
+): Array<{ status: UiStatus; count: number }> {
+  const counts = new Map<UiStatus, number>();
+  for (const a of agents) counts.set(a.status as UiStatus, (counts.get(a.status as UiStatus) ?? 0) + 1);
+  const ordered = [
+    ...AGENT_STATUS_ORDER.filter((s) => counts.has(s)),
+    ...[...counts.keys()].filter((s) => !AGENT_STATUS_ORDER.includes(s)),
+  ];
+  return ordered.map((status) => ({ status, count: counts.get(status)! }));
+}
+
 /** Colored status glyph using a pi-coding-agent Theme (static, no animation). */
 export function colorStatus(theme: Theme, status: UiStatus): string {
   const style = STATUS_STYLE[status];
@@ -516,6 +536,8 @@ export interface StatusSummary {
   label: string;
   /** Call count, if any. */
   calls: number | undefined;
+  /** Agents belonging to the run, if any. */
+  agents?: number;
   /** Token count, if any. */
   tokens: number | undefined;
   /** Cost, if any. */
@@ -547,17 +569,19 @@ export function summarizeStatus(
     }, {});
     const runTokens = target.metrics?.tokens;
     const runCost = target.metrics?.cost;
+    // Agent usage only counts when calls carry no metrics (avoid double counting).
+    const runAgents = snap.agents.filter((a) => a.runId === target.id);
+    const agentTokens = runAgents.reduce((n, a) => n + (a.usage?.input ?? 0) + (a.usage?.output ?? 0), 0);
+    const agentCost = runAgents.reduce((n, a) => n + (a.usage?.cost ?? 0), 0);
+    const nonZero = (n: number | undefined) => (n ? n : undefined);
     return {
       active: active !== undefined,
       glyph: statusGlyph(target.status),
       label: target.name,
       calls: target.calls.length,
-      tokens: runTokens !== undefined && runTokens !== 0
-        ? runTokens
-        : callTotals.tokens ?? runTokens,
-      cost: runCost !== undefined && runCost !== 0
-        ? runCost
-        : callTotals.cost ?? runCost,
+      agents: runAgents.length,
+      tokens: nonZero(runTokens) ?? nonZero(callTotals.tokens) ?? nonZero(agentTokens),
+      cost: nonZero(runCost) ?? nonZero(callTotals.cost) ?? nonZero(agentCost),
       elapsed: active
         ? target.startedAt !== undefined ? clock() - target.startedAt : undefined
         : target.finishedAt !== undefined ? target.finishedAt - target.startedAt : undefined,
@@ -585,10 +609,13 @@ export function summarizeStatus(
 /** Shared run telemetry for the compact status string and custom footer. */
 export function formatStatusMetrics(summary: StatusSummary): string {
   return statusLine([
-    summary.calls !== undefined
+    summary.calls
       ? `${summary.calls} ${summary.calls === 1 ? "call" : "calls"}`
       : undefined,
-    summary.tokens !== undefined ? `${formatTokens(summary.tokens)} tok` : undefined,
+    summary.agents
+      ? `${summary.agents} ${summary.agents === 1 ? "agent" : "agents"}`
+      : undefined,
+    summary.tokens ? `${formatTokens(summary.tokens)} tok` : undefined,
     summary.cost !== undefined && summary.cost !== 0 ? formatCost(summary.cost) : undefined,
     summary.elapsed !== undefined ? formatDuration(summary.elapsed) : undefined,
     summary.subgoal
