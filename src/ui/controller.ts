@@ -243,6 +243,8 @@ export class ForgeryUiController {
     if (!live) return;
     this.#checkBudgets(snap);
     this.ui.setStatus(STATUS_KEY, this.#statusString(snap) || undefined);
+    // Re-sync the widget so elapsed times keep ticking for quiet agents (B5).
+    this.#syncWidget(snap);
   }
 
   /**
