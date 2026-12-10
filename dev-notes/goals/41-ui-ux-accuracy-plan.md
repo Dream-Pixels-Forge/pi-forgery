@@ -1,6 +1,6 @@
 # Goal 41 — UI/UX accuracy & display plan
 
-Status: PLANNED (not started). Evidence: golden renders in `tests/fixtures/ui/`.
+Status: IN PROGRESS — B1–B3 done (PR #30), A1/A2 done (PR #31). Evidence: golden renders in `tests/fixtures/ui/`.
 Rule for every item: write/update the golden or unit test first (RED), then fix.
 
 ## A. Display defects (visible today in goldens)
@@ -13,6 +13,7 @@ Rule for every item: write/update the golden or unit test first (RED), then fix.
 | A4 | Meaningless `⬤` header in status column | all agent tables | Blank header for the icon column |
 | A5 | Narrow widths truncate *every* column (`activ…`, `[queu…`) | `*-40.txt` | Priority-based column dropping: at <60 cols show icon·name·status·time only; <90 drop turns/calls |
 | A6 | Run title repeated 3× (tab, header, summary) | five-mixed-agents | Tab strip only when >1 run; header shows title once |
+| A8 | Widget time column cut to `<…` at every width | `widget-*` goldens | Size time column to `formatDuration` max width (5) |
 | A7 | Two spinner frames in one paint (`⠋` vs `⠹`) | five-mixed-agents | One `spinnerFrame(now)` per render pass, passed down |
 
 ## B. Accuracy defects (numbers that lie)
@@ -24,6 +25,7 @@ Rule for every item: write/update the golden or unit test first (RED), then fix.
 | B3 | Model id mangled: `claude opus 5 5` | all footers | `formatModel()` maps known ids → "Opus 5.5", fallback to raw id unchanged (never replace `-` with spaces blindly) |
 | B4 | Tokens/cost `—` for every agent even when usage known | dashboard tables | Show `…` while running, value when `usage` present, `—` only when truly unavailable; test each state |
 | B5 | Durations `<1s` frozen for running agents | all | Running rows use `now - startedAt` from the shared render clock |
+| B7 | Widget title still reads `0 calls` (own summary path, not `formatStatusMetrics`) | `widget-*` goldens | Route widget title through `summarizeStatus`/`formatStatusMetrics` |
 | B6 | Call/agent status could be mis-attributed (fixed in runtime by shared call ids, commit 6920c74) | — | Add a dashboard golden with parallel `pi.*` + `agents.*` calls to lock it |
 
 ## C. UX improvements

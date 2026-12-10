@@ -375,7 +375,7 @@ export class ForgeryDashboard implements Component, Focusable {
       lines.push(`  ${theme.fg("muted", keys.padEnd(colW))}  ${b.label}`);
     });
     lines.push("", theme.fg("dim", "press any key or esc to close"));
-    return panel(lines, { title: "keybindings" }).map((l) => fit(l, width));
+    return panel(lines, { title: "keybindings", width });
   }
 
   #renderActivity(width: number): string[] {
@@ -395,7 +395,7 @@ export class ForgeryDashboard implements Component, Focusable {
     if (!focus) {
       lines.push(theme.fg("dim", "no runs yet"));
       lines.push(theme.fg("dim", `host calls: ${this.opts.hostCalls.length} · agents: ${snap.agents.length}`));
-      return panel(lines, { title: "⌗ /forgery" }).map((l) => fit(l, width));
+      return panel(lines, { title: "⌗ /forgery", width });
     }
 
     // Summary block: goal, progress bar, agent counts, tokens, cost.
@@ -459,9 +459,7 @@ export class ForgeryDashboard implements Component, Focusable {
       "muted",
       `tab panes · ←→ runs · ↑↓ select · ⏎ details · ? help · esc close`,
     );
-    return panel(lines, { title: "⌗ /forgery", bottom: fit(hint, width - 4) }).map((l) =>
-      fit(l, width),
-    );
+    return panel(lines, { title: "⌗ /forgery", bottom: hint, width });
   }
 
   /** Tab bar: every run, active highlighted with ‹ › and a status glyph. */
@@ -952,7 +950,7 @@ export class ForgeryDashboard implements Component, Focusable {
         "",
         theme.fg("dim", "press esc or enter to return"),
       ];
-      return panel(emptyLines, { title: "🔍 agent inspector" }).map((l) => fit(l, width));
+      return panel(emptyLines, { title: "🔍 agent inspector", width });
     }
 
     const lines: string[] = [];
@@ -1052,9 +1050,7 @@ export class ForgeryDashboard implements Component, Focusable {
     }
 
     const hint = theme.fg("muted", "↑↓/j/k scroll · pgup/pgdn page · esc/enter close");
-    return panel(visibleSlice, { title: `🔍 agent: ${agent.name}`, bottom: fit(hint, width - 4) }).map((l) =>
-      fit(l, width),
-    );
+    return panel(visibleSlice, { title: `🔍 agent: ${agent.name}`, bottom: hint, width });
   }
 
 }
