@@ -3,5 +3,5 @@
 │ 1 agents (1[32m⠋[0m)[90m · [0m[90m<1s[0m                                                          │
 │                                                                              │
 │   [90m   name               activity             turns calls tokens   cost  time[0m │
-│ [32m▌[0m [32m⠋[0m  [0m[1mplanner[0m[0m            [90mreading src/auth.ts[0m     t0     0      —      —   <1s │
+│ [32m▌[0m [32m⠋[0m  [0m[1mplanner[0m[0m            [90mreading src/auth.ts[0m     t0     0      …      …   <1s │
 ╰────── [37mtab panes · ←→ runs · ↑↓ select · ⏎ details · ? help · esc close[0m ──────╯

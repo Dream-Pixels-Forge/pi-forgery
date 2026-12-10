@@ -304,6 +304,22 @@ export function formatTimelineBar(
   return `[${before}${active}${after}]`;
 }
 
+/** Tokens/cost cells for one agent (goal 41 B4). Tokens are input+output,
+ *  matching `summarizeStatus`. Usage known → value; still active with no
+ *  usage yet → "…"; finished with no usage → "—". */
+export function agentUsageCells(agent: {
+  status: string;
+  usage?: { input?: number; output?: number; cost?: number };
+}): { tokens: string; cost: string } {
+  const pending = agent.status === "running" || agent.status === "queued" ? "…" : "—";
+  const u = agent.usage;
+  const hasTokens = u?.input !== undefined || u?.output !== undefined;
+  return {
+    tokens: hasTokens ? formatTokens((u?.input ?? 0) + (u?.output ?? 0)) : pending,
+    cost: u?.cost !== undefined ? formatCost(u.cost) : pending,
+  };
+}
+
 export function agentRowCols(
   theme: Theme,
   agent: ForgeryAgentRecord,
@@ -364,7 +380,7 @@ export function agentRowCols(
   const time = elapsed !== undefined ? formatDuration(elapsed) : "—";
   const calls = `t${agent.turns ?? 0}`;
   const toolCallStr = String(agent.toolCalls ?? 0);
-  const tokens = agent.usage?.output !== undefined ? formatTokens(agent.usage.output) : "—";
+  const { tokens } = agentUsageCells(agent);
 
   const glyphW = 2;
   // Name column: up to 20 visible chars (depth eats into this via indent)

@@ -691,7 +691,7 @@ test("ForgeryDashboard: agent table shows aligned columns and frozen durations",
   assert.ok(out.includes("t2"), "running agent turns t2");
   assert.ok(out.includes("12"), "calls value shown");
   assert.ok(out.includes("calls"), "calls column header");
-  assert.ok(out.includes("12.3k"), "tokens compact");
+  assert.ok(out.includes("13.3k"), "tokens = input + output, compact");
   assert.ok(out.includes("$0.42"), "cost shown");
 });
 

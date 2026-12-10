@@ -46,6 +46,7 @@ import {
   vw,
   progressBar,
   agentStatusCounts,
+  agentUsageCells,
 } from "./format";
 
 type DashboardView = "activity" | "settings";
@@ -663,8 +664,7 @@ export class ForgeryDashboard implements Component, Focusable {
 
       const turns  = `t${agent.turns ?? 0}`;
       const calls  = String(agent.toolCalls ?? 0);
-      const tokens = agent.usage?.output !== undefined ? formatTokens(agent.usage.output) : "—";
-      const cost   = agent.usage?.cost   !== undefined ? formatCost(agent.usage.cost)     : "—";
+      const { tokens, cost } = agentUsageCells(agent);
       const elapsed = agentElapsed(agent, snap.now);
       const time   = elapsed !== undefined ? formatDuration(elapsed) : "—";
 
@@ -979,8 +979,7 @@ export class ForgeryDashboard implements Component, Focusable {
 
     const elapsed = agentElapsed(agent, snap.now);
     const durStr = elapsed !== undefined ? formatDuration(elapsed) : "—";
-    const tokens = agent.usage?.output !== undefined ? formatTokens(agent.usage.output) : "—";
-    const cost = agent.usage?.cost !== undefined ? formatCost(agent.usage.cost) : "—";
+    const { tokens, cost } = agentUsageCells(agent);
 
     // ── Header / Meta ────────────────────────────────────────────────────────
     lines.push(
