@@ -272,20 +272,27 @@ export class CostManager {
     pctUsed: number;
     overSoft: boolean;
     overHard: boolean;
+    /** Cost spent so far by the run (USD). */
+    spent: number;
+    /** The run's cost budget (USD), or 0 when none is set. */
+    max: number;
   } {
     const run = this.runCosts.get(runId);
-    const budget = run?.budget;
+    // A budget may be set before the run records any cost.
+    const budget = run?.budget ?? this.budgets.get(runId);
+    const spent = run?.totalCost ?? 0;
     if (!budget || !budget.maxCostPerRun) {
-      return { pctUsed: 0, overSoft: false, overHard: false };
+      return { pctUsed: 0, overSoft: false, overHard: false, spent, max: 0 };
     }
-    const pctUsed = budget.maxCostPerRun > 0
-      ? (run.totalCost / budget.maxCostPerRun) * 100
-      : 0;
+    const max = budget.maxCostPerRun;
+    const pctUsed = max > 0 ? (spent / max) * 100 : 0;
     const warningThreshold = budget.warningThreshold ?? 0.8;
     return {
       pctUsed,
       overSoft: pctUsed >= warningThreshold * 100,
       overHard: pctUsed >= 100,
+      spent,
+      max,
     };
   }
 

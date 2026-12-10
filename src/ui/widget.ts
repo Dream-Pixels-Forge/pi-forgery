@@ -34,6 +34,8 @@ import {
   summarizeStatus,
   callRow,
   visibleCalls,
+  formatStopState,
+  runStopState,
 } from "./format";
 
 export const FORGERY_WIDGET_FOCUS_HINT = "focus + expand participant";
@@ -413,12 +415,17 @@ export class ForgeryWidget implements Component, Focusable {
     ).length;
     const runningAgents = agents.filter((a) => a.status === "running").length;
     const completedSubgoals = subgoals.filter((s) => s.status === "completed").length;
-    const duration = run.finishedAt ?? run.startedAt - run.startedAt;
+    // (finishedAt ?? startedAt) - startedAt: wall time of the run.
+    const duration = (run.finishedAt ?? run.startedAt) - run.startedAt;
     const durStr = formatDuration(duration);
     const costStr = formatCost(run.metrics?.cost);
 
-    const glyph = colorStatus(theme, run.status);
-    const statusStr = theme.fg("dim", run.status);
+    // Aborted runs say how they are winding down (goal 41 C1).
+    const stop = runStopState(run, snap.agents);
+    const glyph = stop
+      ? theme.fg(stop.exiting > 0 ? "warning" : "muted", statusGlyph("stopped"))
+      : colorStatus(theme, run.status);
+    const statusStr = theme.fg("dim", stop ? formatStopState(stop) : run.status);
     const title = ` ${glyph} ${theme.fg("text", theme.bold(run.name))} ${statusStr} · ${durStr}${costStr ? ` · ${costStr}` : ""}`;
 
     const bodyLines: string[] = [];

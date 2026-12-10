@@ -1485,11 +1485,12 @@ export function createForgeryExecTool(
       const hctx: HostExecCtx = { runId, activity, cwd: ctx.cwd };
 
       // Build a merged signal that aborts on host abort OR deadline.
-      const hostAbort = () => controlled.abort();
+      // Reasons are recorded on the run so the UI can say why it stopped.
+      const hostAbort = () => controlled.abort("aborted");
       signal?.addEventListener("abort", hostAbort, { once: true });
       let timer: NodeJS.Timeout | undefined;
       if (params.timeoutMs) {
-        timer = setTimeout(() => controlled.abort(), params.timeoutMs);
+        timer = setTimeout(() => controlled.abort("timeout"), params.timeoutMs);
       }
       const mergedSignal = controlled.signal;
 
