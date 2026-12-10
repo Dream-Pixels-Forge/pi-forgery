@@ -535,7 +535,7 @@ export function makeRegistry(
     ref: "agents.runEnhanced",
     schema: AgentsRunEnhanced,
     kind: "agent",
-    execute: async (args, hctx, _signal) => {
+    execute: async (args, hctx, signal) => {
       const task = String(args.task ?? "");
       if (!task) return { error: "agents.runEnhanced: task is required" };
 
@@ -556,6 +556,7 @@ export function makeRegistry(
         budget: args.budget as EnhancedAgentRunRequest["budget"],
         parentRunId: hctx.runId,
         parentId: hctx.runId,
+        signal,
       };
 
       const result = await enhancedRunner.runEnhanced(req);
@@ -620,7 +621,7 @@ export function makeRegistry(
         maxRetries: Type.Optional(Type.Number({ minimum: 0, maximum: 5 })),
       }),
       kind: "agent",
-      execute: async (args, hctx, _signal) => {
+      execute: async (args, hctx, signal) => {
         const task = String(args.task ?? "");
         if (!task) return { error: `${ref}: task is required` };
 
@@ -635,6 +636,7 @@ export function makeRegistry(
           maxRetries: args.maxRetries ? Number(args.maxRetries) : undefined,
           parentRunId: hctx.runId,
           parentId: hctx.runId,
+          signal,
         };
 
         const result = await enhancedRunner.runEnhanced(req);
@@ -671,7 +673,7 @@ export function makeRegistry(
       }), { description: "Array of specialist agents to run in parallel." }),
     }),
     kind: "agent",
-    execute: async (args, hctx, _signal) => {
+    execute: async (args, hctx, signal) => {
       const agents = Array.isArray(args.agents) ? args.agents : [];
       if (agents.length === 0) return { error: "agents.runParallel: agents array required" };
 
@@ -682,6 +684,7 @@ export function makeRegistry(
         outputSchema: a.outputSchema as EnhancedAgentRunRequest["outputSchema"],
         parentRunId: hctx.runId,
         parentId: hctx.runId,
+        signal,
       }));
 
       const results = await enhancedRunner.runParallel(requests);
@@ -714,7 +717,7 @@ export function makeRegistry(
       }), { description: "Array of specialist agents to run sequentially (each passes context to next)." }),
     }),
     kind: "agent",
-    execute: async (args, hctx, _signal) => {
+    execute: async (args, hctx, signal) => {
       const steps = Array.isArray(args.steps) ? args.steps : [];
       if (steps.length === 0) return { error: "agents.runPipeline: steps array required" };
 
@@ -725,6 +728,7 @@ export function makeRegistry(
         outputSchema: s.outputSchema as EnhancedAgentRunRequest["outputSchema"],
         parentRunId: hctx.runId,
         parentId: hctx.runId,
+        signal,
       }));
 
       const results = await enhancedRunner.runPipeline(requests);
@@ -752,7 +756,7 @@ export function makeRegistry(
     ref: "devloop.run",
     schema: DevLoopRun,
     kind: "agent",
-    execute: async (args, hctx, _signal) => {
+    execute: async (args, hctx, signal) => {
       const task = String(args.task ?? "");
       if (!task) return { error: "devloop.run: task is required" };
 
@@ -765,6 +769,7 @@ export function makeRegistry(
         phaseOrder: args.phaseOrder as DevLoopConfig["phaseOrder"],
         globalContext: args.globalContext ? String(args.globalContext) : undefined,
         budget: args.budget as DevLoopConfig["budget"],
+        signal,
       });
 
       // Record all agents from the loop
@@ -804,7 +809,7 @@ export function makeRegistry(
         phases: Type.Optional(Type.Array(Type.Unknown(), { description: "All phases (for learn)." })),
       }),
       kind: "agent",
-      execute: async (args, hctx, _signal) => {
+      execute: async (args, hctx, signal) => {
         // This is a simplified version - the real phase runners need the enhanced runner
         const enhanced = new EnhancedAgentRunner(runner, activity, costManagerParam);
         const task = String(args.task ?? "");
@@ -833,6 +838,7 @@ export function makeRegistry(
           template: templateMap[phaseName] as any,
           parentRunId: hctx.runId,
           parentId: hctx.runId,
+          signal,
           name: `devloop-${phaseName}`,
           maxRetries: 2,
         });

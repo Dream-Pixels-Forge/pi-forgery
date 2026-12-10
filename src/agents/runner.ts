@@ -49,6 +49,16 @@ interface RunnerState {
 /**
  * One-shot agent runner. Bounded concurrency via a simple semaphore.
  */
+/** Upper bound on buffered agent stdout. The final assistant message is at
+ *  the end of the JSONL stream, so we keep the tail. */
+export const MAX_STDOUT_CHARS = 8 * 1024 * 1024;
+
+/** Append `chunk` to `buf`, dropping the oldest characters past `max`. */
+export function appendCapped(buf: string, chunk: string, max: number): string {
+  const next = buf + chunk;
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+
 export class AgentRunner {
   /** The `pi` binary to spawn for one-shot agents. */
   readonly piBinary: string;
@@ -245,7 +255,8 @@ export class AgentRunner {
     const args = ["--mode", "json"];
     if (req.model) args.push("--model", req.model);
     const fullPrompt = req.systemPrompt ? `${req.systemPrompt}\n\n${req.task}` : req.task;
-    args.push(fullPrompt);
+    // A prompt starting with "-" would be parsed as a CLI flag by `pi`.
+    args.push(fullPrompt.startsWith("-") ? ` ${fullPrompt}` : fullPrompt);
 
     const child = spawn(this.piBinary, args, {
       cwd: req.cwd ?? process.cwd(),
@@ -257,7 +268,7 @@ export class AgentRunner {
     let stdout = "";
     let stderr = "";
     child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
+      stdout = appendCapped(stdout, chunk.toString("utf8"), MAX_STDOUT_CHARS);
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");

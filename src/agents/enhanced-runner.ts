@@ -62,6 +62,8 @@ export type AgentTemplate =
 /** Configuration for an enhanced agent run. */
 export interface EnhancedAgentRunRequest {
   task: string;
+  /** Aborts the running agent and any pending retries. */
+  signal?: AbortSignal;
   cwd?: string;
   model?: string;
   timeoutMs?: number;
@@ -1075,6 +1077,17 @@ export class EnhancedAgentRunner {
     let qualityGateFailures: string[] = [];
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (req.signal?.aborted) {
+        return {
+          id,
+          status: "stopped",
+          text: lastOutput,
+          error: "aborted",
+          startedAt,
+          finishedAt: Date.now(),
+          attempts: attempt,
+        };
+      }
       if (req.parentRunId && this.costManager.budgetStatus(req.parentRunId).overHard) {
         return {
           id,
@@ -1100,7 +1113,7 @@ export class EnhancedAgentRunner {
         systemPrompt,
         name: req.name ?? `enhanced-${req.template ?? "general"}`,
         parentId: req.parentId,
-      });
+      }, req.signal);
 
       // Record cost if usage available
       if (baseResult.usage && req.parentRunId) {

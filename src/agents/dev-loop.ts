@@ -12,6 +12,8 @@ import { ForgeryActivityStore } from "../activity/store";
 import type { CostManager } from "./cost-manager";
 
 export interface DevLoopConfig {
+  /** Aborts every phase agent and stops the loop. */
+  signal?: AbortSignal;
   /** Maximum iterations for the full loop (default: 3) */
   maxLoopIterations?: number;
   /** Maximum retries per phase (default: 2) */
@@ -92,7 +94,10 @@ export class DevLoopRunner {
   /**
    * Run the complete development loop for a given task.
    */
+  #signal?: AbortSignal;
+
   async run(task: string, config: DevLoopConfig = {}): Promise<DevLoopResult> {
+    this.#signal = config.signal;
     const {
       maxLoopIterations = 3,
       maxPhaseRetries = 2,
@@ -155,6 +160,7 @@ export class DevLoopRunner {
             template: phase,
             maxRetries: 0, // We handle retries at loop level
             parentRunId: this.parentRunId,
+            signal: this.#signal,
             name: `${phase}-iter${iteration}-attempt${attempt}`,
           };
 
@@ -328,6 +334,7 @@ Perform a thorough review. Output JSON with issues and approved boolean.`;
       cwd: this.cwd,
       template: "reviewer",
       parentRunId: this.parentRunId,
+      signal: this.#signal,
       name: `reviewer-iter${iteration}`,
       maxRetries: 1,
     });
@@ -377,6 +384,7 @@ Output JSON with: improvements[], patterns[], antiPatterns[], updatedContext, co
       cwd: this.cwd,
       template: "general",
       parentRunId: this.parentRunId,
+      signal: this.#signal,
       name: `learning-iter${iteration}`,
       outputSchema: {
         type: "object",

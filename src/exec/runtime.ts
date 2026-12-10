@@ -17,6 +17,7 @@
  */
 
 import type { TSchema, Static } from "typebox";
+import { Value } from "typebox/value";
 import type { ForgeryActivityStore } from "../activity/store";
 import type { ForgeryActivityMetrics } from "../activity/types";
 import { safeJson, safeText } from "../ui/format";
@@ -115,6 +116,11 @@ export function validateArgs(
   for (const [key, value] of Object.entries(input)) {
     out[key] = value;
   }
+  if (!Value.Check(schema, out)) {
+    const first = [...Value.Errors(schema, out)][0] as { instancePath?: string; path?: string; message?: string } | undefined;
+    const where = first?.instancePath || first?.path || "(root)";
+    return { ok: false, error: `${where}: ${first?.message ?? "invalid value"}` };
+  }
   return { ok: true, args: out };
 }
 
@@ -152,9 +158,10 @@ export function buildHostProxy(
 } {
   const planned: PlannedCall[] = [];
   const dryRun = Boolean(ctx.dryRun);
+  // One counter for every namespace: call ids must be unique within a run.
+  let callCounter = 0;
   const make = (prefix: string): Record<string, (...a: unknown[]) => Promise<unknown>> => {
     const target: Record<string, (...a: unknown[]) => Promise<unknown>> = {};
-    let callCounter = 0;
     for (const ref of registry.list()) {
       const dot = ref.indexOf(".");
       if (dot < 0) continue;
@@ -222,6 +229,20 @@ export function buildHostProxy(
   };
 }
 
+/** Reject as soon as `signal` aborts, otherwise settle with `p`. */
+function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  const reason = () => (typeof signal.reason === "string" ? signal.reason : "aborted");
+  if (signal.aborted) return Promise.reject(new Error(reason()));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error(reason()));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+      (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+    );
+  });
+}
+
 /** A structured error a host proxy can throw when a call fails. */
 export class HostCallError extends Error {
   ref: string;
@@ -266,23 +287,20 @@ export async function runProgram(
 
   // Wrap the body in an async function so top-level `await` works and the
   // user can use `return` in their program body. `new Function` produces:
-  //   function anonymous(pi, agents, activity, __host) {
+  //   function anonymous(pi, agents, activity, cost) {
   //     return (async () => {
   //       "use strict";
   //       ...user code...
   //     })();
   //   }
   const body = `\nreturn (async () => {\n"use strict";\n${code}\n})();\n`;
-  const factory: Function = new Function("pi", "agents", "activity", "cost", "__host", body);
+  const factory: Function = new Function("pi", "agents", "activity", "cost", body);
 
-  const hostHandle = {
-    registry,
-    ctx,
-    signal,
-  };
 
   try {
-    const value = await factory(pi, agents, activity, cost, hostHandle);
+    // Race the program against the signal so a hung await cannot block the
+    // tool forever when the user aborts or the deadline fires.
+    const value = await raceAbort(factory(pi, agents, activity, cost) as Promise<unknown>, signal);
     if (signal.aborted) {
       return { ok: false, error: typeof signal.reason === "string" ? signal.reason : "aborted" };
     }
