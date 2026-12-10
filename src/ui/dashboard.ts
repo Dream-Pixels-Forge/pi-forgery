@@ -266,14 +266,20 @@ export class ForgeryDashboard implements Component, Focusable {
     this.filterText = "";
   }
 
+  /** The agent at the focused row: same run, filter and tree order as the
+   *  table, so stop/retry act on the row the user sees highlighted. */
+  #focusedAgent(): ForgeryAgentRecord | undefined {
+    const snap = this.opts.snapshot();
+    const runs = snap.runs;
+    const focus = runs[this.runIndex] ?? runs.find((r) => r.status === "running") ?? runs[0];
+    const pool = focus ? snap.agents.filter((a) => a.runId === focus.id) : snap.agents;
+    const filtered = this.#filteredAgents(pool, this.filter, this.filterText);
+    return this.#buildAgentTree(filtered)[this.entityIndex]?.agent;
+  }
+
   /** Stop the currently focused agent (SG-29: `s` key). */
   stopFocusedAgent(): void {
-    const agents = this.#filteredAgents(
-      this.opts.snapshot().agents,
-      this.filter,
-      this.filterText,
-    );
-    const agent = agents[this.entityIndex];
+    const agent = this.#focusedAgent();
     if (!agent) return;
     this.opts.runner.stop(agent.id);
   }
@@ -281,12 +287,7 @@ export class ForgeryDashboard implements Component, Focusable {
   /** Retry the currently focused agent (SG-29: `r` key). Only failed/stopped/
    *  timed_out/unavailable agents can be retried. */
   async retryFocusedAgent(): Promise<void> {
-    const agents = this.#filteredAgents(
-      this.opts.snapshot().agents,
-      this.filter,
-      this.filterText,
-    );
-    const agent = agents[this.entityIndex];
+    const agent = this.#focusedAgent();
     if (!agent) return;
     await this.opts.runner.retry(agent.id);
   }
@@ -397,7 +398,8 @@ export class ForgeryDashboard implements Component, Focusable {
     if (tabBar.length > 0) lines.push(...tabBar, "");
 
     if (!focus) {
-      lines.push(theme.fg("dim", "no runs yet"));
+      lines.push(theme.fg("text", "No runs yet — forgery_exec activity appears here."));
+      lines.push(theme.fg("dim", "Ask the agent to use forgery_exec; ? shows keys."));
       lines.push(theme.fg("dim", `host calls: ${this.opts.hostCalls.length} · agents: ${snap.agents.length}`));
       return panel(lines, { title: "⌗ /forgery", width });
     }
@@ -441,6 +443,9 @@ export class ForgeryDashboard implements Component, Focusable {
     lines.push(...agentScroll);
     if (agentScroll.length > 0 && subgoalScroll.length > 0) lines.push("");
     lines.push(...subgoalScroll);
+    if (agentLines.length === 0 && subgoalLines.length === 0 && callLines.length === 0) {
+      lines.push(theme.fg("dim", "Waiting for the first call…"));
+    }
     if (callLines.length > 0) {
       if (agentScroll.length > 0 || subgoalScroll.length > 0) lines.push("");
       const callScroll = this.#scrollPane(callLines, paneRows);
@@ -665,8 +670,11 @@ export class ForgeryDashboard implements Component, Focusable {
 
       // Activity: error message when failed, recent tool breadcrumbs, or current step
       let activity: string;
-      if (isErrored && agent.error) {
-        activity = theme.fg("error", fit(`✗ ${oneLine(agent.error)}`, activityW));
+      if ((agent.status === "failed" || agent.status === "timed_out") && agent.error) {
+        // The error itself is shown on its own line under the row (C2).
+        activity = theme.fg("error", fit(`[${agent.status.replace("_", " ")}]`, activityW));
+      } else if (isErrored && agent.error) {
+        activity = theme.fg("error", fit(`✗ ${oneLine(agent.error.split("\n").find((l) => l.trim()) ?? agent.error)}`, activityW));
       } else if (agent.recentCalls && agent.recentCalls.length > 0) {
         activity = formatToolBreadcrumbs(theme, agent.recentCalls, activityW);
       } else if (agent.current) {
@@ -699,6 +707,12 @@ export class ForgeryDashboard implements Component, Focusable {
 
       const row = cols(cells, gap);
       lines.push(`${gutter} ${row}`);
+      // Failure first (goal 41 C2): first error line under the row; the full
+      // text stays in the details drawer.
+      if ((agent.status === "failed" || agent.status === "timed_out") && agent.error) {
+        const first = agent.error.split("\n").find((l) => l.trim()) ?? agent.error;
+        lines.push(fit(`      ${theme.fg("error", `↳ ${oneLine(first)}`)}`, Math.max(20, width - 4)));
+      }
     });
     return lines;
   }
@@ -955,6 +969,12 @@ export class ForgeryDashboard implements Component, Focusable {
       const kids = children.get(agent.id) ?? [];
       for (let i = 0; i < kids.length; i++) visit(kids[i], depth + 1, i === kids.length - 1);
     };
+    // Failure first (goal 41 C2): sort roots by status; children stay under
+    // their parent. Array.prototype.sort is stable, so ties keep store order.
+    const RANK: Record<string, number> = {
+      failed: 0, timed_out: 0, running: 1, queued: 2, stopped: 3, blocked: 3, unavailable: 3, completed: 4,
+    };
+    roots.sort((a, b) => (RANK[a.status] ?? 3) - (RANK[b.status] ?? 3));
     for (let i = 0; i < roots.length; i++) visit(roots[i], 0, i === roots.length - 1);
     return result;
   }
