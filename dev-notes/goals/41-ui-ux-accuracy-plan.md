@@ -1,6 +1,6 @@
 # Goal 41 — UI/UX accuracy & display plan
 
-Status: IN PROGRESS — B1–B3 done (PR #30), A1/A2 done (PR #31). Evidence: golden renders in `tests/fixtures/ui/`.
+Status: IN PROGRESS — B1–B3 done (PR #30), A1/A2 done (PR #31), A4/A5/A8/B7 done (PR #32). Evidence: golden renders in `tests/fixtures/ui/`.
 Rule for every item: write/update the golden or unit test first (RED), then fix.
 
 ## A. Display defects (visible today in goldens)

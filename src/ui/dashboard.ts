@@ -576,33 +576,41 @@ export class ForgeryDashboard implements Component, Focusable {
 
     const frameSpinner = Math.floor(snap.now / 80) % 10;
 
-    // Fixed column widths (must match row layout below).
-    const glyphW  = 2;
-    const nameW   = 18; // wider than widget — dashboard has more room
-    const turnsW  = 5;  // "t0".."t99" / "turns"
-    const toolW   = 5;  // tool call count / "calls"
-    const tokensW = 6;
-    const costW   = 6;
-    const timeW   = 6;
-    const gap     = 1;
-    const gutterW = 2;  // "▌ " prefix
+    // Responsive layout: start with every column, then drop low-value
+    // columns (cost → tokens → turns → calls) and narrow the name until the
+    // activity column gets at least ACTIVITY_MIN. Status, name, activity and
+    // time are always shown, so no header label is ever truncated.
+    const gap = 1;
+    const gutterW = 2; // "▌ " prefix
+    const glyphW = 2;
+    const timeW = 5;
+    const ACTIVITY_MIN = 12;
+    type Opt = "turns" | "calls" | "tokens" | "cost";
+    const OPT_W: Record<Opt, number> = { turns: 5, calls: 5, tokens: 6, cost: 6 };
+    const DROP_ORDER: Opt[] = ["cost", "tokens", "turns", "calls"];
+    const shown = new Set<Opt>(DROP_ORDER);
+    let nameW = 18;
+    const budget = Math.max(20, width - 4) - gutterW; // panel inner minus gutter
+    const activityRoom = () => {
+      const fixed = glyphW + nameW + timeW + [...shown].reduce((n, c) => n + OPT_W[c], 0);
+      const nCols = 4 + shown.size;
+      return budget - fixed - gap * (nCols - 1);
+    };
+    for (const col of DROP_ORDER) {
+      if (activityRoom() >= ACTIVITY_MIN) break;
+      shown.delete(col);
+    }
+    if (activityRoom() < ACTIVITY_MIN) nameW = Math.max(8, nameW - (ACTIVITY_MIN - activityRoom()));
+    const activityW = Math.max(4, activityRoom());
+    const optCols = (["turns", "calls", "tokens", "cost"] as Opt[]).filter((c) => shown.has(c));
 
-    // Activity column is flex: width = (inner panel width: width - 4) - gutter - all fixed - gaps
-    const panelInnerW = Math.max(20, width - 4);
-    const fixedSum = gutterW + glyphW + nameW + turnsW + toolW + tokensW + costW + timeW;
-    const nGaps    = 7; // gaps between: glyph-name, name-activity, activity-turns, turns-tool, tool-tokens, tokens-cost, cost-time
-    const activityW = Math.max(6, panelInnerW - fixedSum - nGaps);
-
-    // Header
+    // Header (icon column intentionally blank).
     const headerCells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
-      { text: theme.fg("dim", "⬤"),       width: glyphW },
-      { text: theme.fg("dim", "name"),     width: nameW,   align: "left" },
-      { text: theme.fg("dim", "activity"), width: activityW },
-      { text: theme.fg("dim", "turns"),    width: turnsW,  align: "right" },
-      { text: theme.fg("dim", "calls"),    width: toolW,   align: "right" },
-      { text: theme.fg("dim", "tokens"),   width: tokensW, align: "right" },
-      { text: theme.fg("dim", "cost"),     width: costW,   align: "right" },
-      { text: theme.fg("dim", "time"),     width: timeW,   align: "right" },
+      { text: "",       width: glyphW },
+      { text: "name",     width: nameW,   align: "left" },
+      { text: "activity", width: activityW },
+      ...optCols.map((c) => ({ text: c, width: OPT_W[c], align: "right" as const })),
+      { text: "time",     width: timeW,   align: "right" },
     ];
     lines.push(`  ${theme.fg("dim", cols(headerCells, gap))}`);
 
@@ -656,14 +664,12 @@ export class ForgeryDashboard implements Component, Focusable {
       const elapsed = agentElapsed(agent, snap.now);
       const time   = elapsed !== undefined ? formatDuration(elapsed) : "—";
 
+      const optText: Record<Opt, string> = { turns, calls, tokens, cost };
       const cells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
         { text: glyph,    width: glyphW },
         { text: name,     width: nameW },
         { text: activity, width: activityW },
-        { text: turns,    width: turnsW,  align: "right" },
-        { text: calls,    width: toolW,   align: "right" },
-        { text: tokens,   width: tokensW, align: "right" },
-        { text: cost,     width: costW,   align: "right" },
+        ...optCols.map((c) => ({ text: optText[c], width: OPT_W[c], align: "right" as const })),
         { text: time,     width: timeW,   align: "right" },
       ];
 

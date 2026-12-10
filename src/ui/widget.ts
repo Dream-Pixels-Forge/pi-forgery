@@ -30,6 +30,8 @@ import {
   safeText,
   statusGlyph,
   truncate,
+  formatStatusMetrics,
+  summarizeStatus,
 } from "./format";
 
 export const FORGERY_WIDGET_FOCUS_HINT = "focus + expand participant";
@@ -320,7 +322,7 @@ export class ForgeryWidget implements Component, Focusable {
     const hint = this.focused
       ? fit(theme.fg("muted", `  ↑↓ select · ⏎ expand · esc back`), width - 4)
       : undefined;
-    return panel(body, { title: header, bottom: hint });
+    return panel(body, { title: header, bottom: hint, width });
   }
 
   /** Body lines of the card: agent rows then subgoal rows, bounded by maxRows. */
@@ -458,7 +460,7 @@ export class ForgeryWidget implements Component, Focusable {
       return [flat];
     }
 
-    return panel(lines, { title, bottom: theme.fg("muted", `  ⏎ details · esc back`) });
+    return panel(lines, { title, bottom: theme.fg("muted", `  ⏎ details · esc back`), width });
   }
 
   #headerLine(
@@ -468,14 +470,11 @@ export class ForgeryWidget implements Component, Focusable {
     width: number,
     frame: number,
   ): string {
-    const totals = snap.activeTotals;
-    const tokens = totals?.tokens ? ` ${formatTokens(totals.tokens)} tok` : "";
-    const cost = totals?.cost ? ` ${formatCost(totals.cost)}` : "";
-    const calls = totals ? ` ${totals.calls} calls` : "";
-    const dur = active.startedAt ? ` ${formatDuration(snap.now - active.startedAt)}` : "";
+    // Same summary as the footer and status line (single source of truth).
+    const metrics = formatStatusMetrics(summarizeStatus(snap, () => snap.now));
     // Animated spinner while working; colored accent so "running" stands out.
     const glyph = renderStatus(theme, "running", frame, this.#animations);
-    const line = ` ${glyph} ${theme.fg("text", theme.bold("forgery"))} ${theme.fg("muted", active.name)} ·${calls}${tokens}${cost}${dur}`;
+    const line = ` ${glyph} ${theme.fg("text", theme.bold("forgery"))} ${theme.fg("muted", active.name)}${metrics ? ` · ${metrics}` : ""}`;
     return fit(line, width);
   }
 

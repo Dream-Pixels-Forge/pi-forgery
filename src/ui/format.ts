@@ -392,17 +392,19 @@ export function agentRowCols(
     if (keepTime) cells.push({ text: time, width: timeW, align: "right" });
     const fixedWidth =
       cells.reduce((s, c) => s + c.width, 0) + gap * Math.max(0, cells.length - 1);
-    const activityW = width - fixedWidth;
+    // The row is prefixed with "<gutter> " (2 cols), so budget = width - 2.
+    const activityW = width - 2 - fixedWidth;
     if (activityW < 4) return null;
     cells[2].width = activityW;
     return cols(cells, gap);
   };
 
   const row =
+    // Drop low-value columns first; elapsed time is kept the longest.
     tryCols(true,  true,  true,  true)  ??
-    tryCols(false, true,  true,  true)  ??
-    tryCols(false, false, true,  true)  ??
-    tryCols(false, false, true,  false) ??
+    tryCols(true,  false, true,  true)  ??
+    tryCols(true,  false, false, true)  ??
+    tryCols(true,  false, false, false) ??
     tryCols(false, false, false, false) ??
     cols([{ text: glyph, width: glyphW }, { text: rawName, width: nameW }], gap);
 
