@@ -13,6 +13,7 @@
  */
 
 import type { ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { accessibleTheme } from "./theme";
 import type { Component, KeybindingsManager, TUI } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { ForgeryActivityStore } from "../activity/store";
@@ -260,7 +261,7 @@ export class ForgeryUiController {
     }
     void ui.custom<void>(
       (tui: TUI, theme: Theme, keybindings: KeybindingsManager, done: (v: void) => void) => {
-        const dash = new ForgeryDashboard(tui, theme, keybindings, {
+        const dash = new ForgeryDashboard(tui, accessibleTheme(theme), keybindings, {
           snapshot: () => this.store.snapshot(),
           done: () => done(undefined),
           hostCalls: this.hostCalls,
@@ -368,7 +369,7 @@ export class ForgeryUiController {
       },
     };
     this.widget = new ForgeryWidget(
-      () => ui.theme,
+      () => accessibleTheme(ui.theme),
       () => this.store.snapshot(),
       this.options.maxRows,
       { retainMs: this.options.retainMs },
@@ -406,7 +407,7 @@ export class ForgeryUiController {
       cwd: () => this.#read((c) => c.cwd),
     };
     this.footer = new ForgeryFooter(
-      () => this.ui!.theme,
+      () => accessibleTheme(this.ui!.theme),
       () => this.store.snapshot(),
       footerCtx,
       this.options.animations,
