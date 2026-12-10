@@ -191,11 +191,12 @@ export class ForgeryDashboard implements Component, Focusable {
       return;
     }
     if (this.inspectingAgentId) {
-      // Keys not bound in the inspector fall through to the activity view.
+      // The inspector is modal: keys it does not bind are ignored, so e.g.
+      // `s` cannot silently stop an agent in the view behind it.
       if (this.#dispatch("inspector", ForgeryDashboard.INSPECTOR_ACTIONS, data)) {
         this.tui.requestRender();
-        return;
       }
+      return;
     }
     // ── live agent text filter (SG-29) ─────────────────────────────
     if (this.filtering) {
