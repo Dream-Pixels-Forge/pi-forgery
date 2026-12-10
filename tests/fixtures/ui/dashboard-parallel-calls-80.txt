@@ -5,4 +5,4 @@
 │   [32m⠋[0m  pi.read src/auth.ts                                                 <1s │
 │   [31m✗[0m  pi.bash pnpm test [31mexit 1[0m                                            <1s │
 │   [32m✓[0m  agents.run review [90mdone[0m                                              <1s │
-╰────── [37mtab panes · ←→ runs · ↑↓ select · ⏎ details · ? help · esc close[0m ──────╯
+╰──── [37mtab filter · ←→ runs · ↑↓ select · ⏎ details · ? help · esc/q close[0m ─────╯

@@ -4,4 +4,4 @@
 │                                      │
 │   [90m   name         activity      time[0m │
 │ [32m▌[0m [32m⠋[0m  [0m[1mplanner[0m[0m      [90mreading src…[0m   <1s │
-╰─ [37mtab panes · ←→ runs · ↑↓ select ·… ─╯
+╰─ [37mtab filter · ←→ runs · ↑↓ select … ─╯

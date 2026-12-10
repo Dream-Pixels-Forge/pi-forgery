@@ -5,4 +5,4 @@
 │   [32m⠋[0m  pi.read src/…               <1s │
 │   [31m✗[0m  pi.bash pnpm… [31mexit 1[0m        <1s │
 │   [32m✓[0m  agents.run r… [90mdone[0m          <1s │
-╰─ [37mtab panes · ←→ runs · ↑↓ select ·… ─╯
+╰─ [37mtab filter · ←→ runs · ↑↓ select … ─╯

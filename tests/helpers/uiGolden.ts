@@ -255,8 +255,9 @@ export function renderSurface(
   snap: ForgerySnapshot,
   ctx: ForgeryFooterContext,
   width: number,
+  opts: { theme?: Theme } = {},
 ): string[] {
-  const theme = stubTheme();
+  const theme = opts.theme ?? stubTheme();
   const clock = () => NOW;
   const iconSet = icons("unicode");
   switch (surface) {

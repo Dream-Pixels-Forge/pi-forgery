@@ -497,6 +497,11 @@ export function statusLine(parts: Array<string | undefined>): string {
 // ── theme-colored helpers (only used by TUI components) ─────────────────
 
 /** Status glyph for an activity/run status (uncolored, for plain-text surfaces). */
+/** Status as plain words, e.g. "timed_out" → "timed out" (goal 41 C6). */
+export function statusWord(status: UiStatus): string {
+  return status.replace(/_/g, " ");
+}
+
 export function statusGlyph(status: UiStatus): string {
   return STATUS_STYLE[status].glyph;
 }

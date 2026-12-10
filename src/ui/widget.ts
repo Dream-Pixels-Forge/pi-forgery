@@ -12,6 +12,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable } from "@earendil-works/pi-tui";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { findBinding, hintFor } from "./keymap";
 import type { ForgeryAgentRecord, ForgeryRun, ForgerySnapshot, ForgerySubgoal } from "../activity/types";
 import {
   agentRowCols,
@@ -195,8 +196,9 @@ export class ForgeryWidget implements Component, Focusable {
   handleInput(data: string): void {
     // Any input that moves selection or toggle expand dirties the render.
     this.#dirty = true;
-    switch (data) {
-      case "\u001b": // escape — collapse expanded, or release focus back to the editor
+    const binding = findBinding("widget", data);
+    switch (binding?.action) {
+      case "back": // collapse expanded, or release focus back to the editor
         if (this.expandedId) {
           this.expandedId = undefined;
           this.scroll = 0;
@@ -205,8 +207,7 @@ export class ForgeryWidget implements Component, Focusable {
         }
         this.interaction?.requestRender();
         break;
-      case "\r":
-      case "\n": // Enter — toggle expand on the selected row
+      case "expand": {
         this.scroll = 0;
         const selected = this.#selectableRows[this.selectedIndex];
         if (selected) {
@@ -214,33 +215,33 @@ export class ForgeryWidget implements Component, Focusable {
         }
         this.interaction?.requestRender();
         break;
-      case "\u001b[A": // up
-      case "k":
+      }
+      case "selectUp":
         this.scroll = 0;
         this.selectedIndex = Math.max(0, this.selectedIndex - 1);
         this.interaction?.requestRender();
         break;
-      case "\u001b[B": // down
-      case "j":
+      case "selectDown":
         this.scroll = 0;
-        this.selectedIndex = Math.min(
-          this.#selectableRows.length - 1,
-          this.selectedIndex + 1,
-        );
+        this.selectedIndex = Math.min(this.#selectableRows.length - 1, this.selectedIndex + 1);
         this.interaction?.requestRender();
         break;
-      case "\u001b[5~": // PgUp — scroll transcript pane up (only when expanded)
+      case "scrollUp": // only when a row is expanded
         if (this.expandedId) {
           this.scroll = Math.max(0, this.scroll - 5);
           this.interaction?.requestRender();
         }
         break;
-      case "\u001b[6~": // PgDn — scroll transcript pane down (only when expanded)
+      case "scrollDown":
         if (this.expandedId) {
           this.scroll = this.scroll + 5;
           this.interaction?.requestRender();
         }
         break;
+      case undefined:
+        break;
+      default:
+        throw new Error(`keymap action "${binding?.action}" has no handler in the widget`);
     }
   }
 
@@ -322,7 +323,7 @@ export class ForgeryWidget implements Component, Focusable {
       runAgents,
     );
     const hint = this.focused
-      ? fit(theme.fg("muted", `  ↑↓ select · ⏎ expand · esc back`), width - 4)
+      ? fit(theme.fg("muted", `  ${hintFor("widget")}`), width - 4)
       : undefined;
     return panel(body, { title: header, bottom: hint, width });
   }
@@ -470,7 +471,7 @@ export class ForgeryWidget implements Component, Focusable {
       return [flat];
     }
 
-    return panel(lines, { title, bottom: theme.fg("muted", `  ⏎ details · esc back`), width });
+    return panel(lines, { title, bottom: theme.fg("muted", `  ${hintFor("widget")}`), width });
   }
 
   #headerLine(

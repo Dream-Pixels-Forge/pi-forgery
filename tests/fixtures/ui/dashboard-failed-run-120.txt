@@ -4,4 +4,4 @@
 │                                                                                                                      │
 │   [90m   name               activity                                                     turns calls tokens   cost  time[0m │
 │ [32m▌[0m [31m✗[0m  [31mtester[0m             [31m✗ exit 1: 2 failing[0m                                             t0     0      —      —   <1s │
-╰────────────────────────── [37mtab panes · ←→ runs · ↑↓ select · ⏎ details · ? help · esc close[0m ──────────────────────────╯
+╰──────────────────────── [37mtab filter · ←→ runs · ↑↓ select · ⏎ details · ? help · esc/q close[0m ─────────────────────────╯

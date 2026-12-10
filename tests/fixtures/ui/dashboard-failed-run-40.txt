@@ -4,4 +4,4 @@
 │                                      │
 │   [90m   name         activity      time[0m │
 │ [32m▌[0m [31m✗[0m  [31mtester[0m       [31m✗ exit 1: 2…[0m   <1s │
-╰─ [37mtab panes · ←→ runs · ↑↓ select ·… ─╯
+╰─ [37mtab filter · ←→ runs · ↑↓ select … ─╯

@@ -18,7 +18,8 @@ import type {
   KeyId,
   TUI,
 } from "@earendil-works/pi-tui";
-import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { bindingsFor, findBinding, formatKeys, hintFor, VIEW_TITLES, type KeymapView } from "./keymap";
 import type {
   ForgeryAgentRecord,
   ForgeryEvent,
@@ -48,6 +49,8 @@ import {
   agentStatusCounts,
   callRow,
   visibleCalls,
+  statusWord,
+  padEnd,
 } from "./format";
 
 type DashboardView = "activity" | "settings";
@@ -102,32 +105,66 @@ export class ForgeryDashboard implements Component, Focusable {
   private filterText = "";
   private opts: ForgeryDashboardOptions;
 
-  /** Declarative keymap — drives both handling and the help bar so they can't drift. */
-  private static readonly KEYS: Array<{
-    keys: KeyId[];
-    label: string;
-    run: (d: ForgeryDashboard) => void;
-  }> = [
-    { keys: ["left", "["], label: "prev run", run: (d) => d.prevRun() },
-    { keys: ["right", "]"], label: "next run", run: (d) => d.nextRun() },
-    { keys: ["up", "k"], label: "select up", run: (d) => d.move(-1) },
-    { keys: ["down", "j"], label: "select down", run: (d) => d.move(1) },
-    { keys: ["tab"], label: "filter", run: (d) => d.cycleFilter() },
-    { keys: ["enter"], label: "details", run: (d) => d.toggleDetails() },
-    { keys: ["s"], label: "stop agent", run: (d) => d.stopFocusedAgent() },
-    { keys: ["r"], label: "retry agent", run: (d) => d.retryFocusedAgent() },
-    { keys: ["/"], label: "filter agents", run: (d) => (d.startFiltering()) },
-    { keys: ["?"], label: "help", run: (d) => (d.helpOpen = !d.helpOpen) },
-    { keys: ["escape", "q"], label: "close", run: (d) => d.closeOrBack() },
-    { keys: ["1"], label: "activity", run: (d) => (d.view = "activity") },
-    { keys: ["2"], label: "settings", run: (d) => (d.view = "settings") },
-    { keys: ["pageUp"], label: "page up", run: (d) => d.scrollPage(-1) },
-    { keys: ["pageDown"], label: "page down", run: (d) => d.scrollPage(1) },
-    { keys: ["home"], label: "top", run: (d) => d.scrollTop() },
-    { keys: ["end"], label: "bottom", run: (d) => d.scrollBottom() },
-    { keys: ["t"], label: "relative time", run: (d) => d.toggleRelativeTime() },
-    { keys: ["f"], label: "event filter", run: (d) => d.cycleEventFilter() },
-  ];
+  /** Handlers for the activity-view actions declared in `KEYMAP` (keymap.ts). */
+  private static readonly ACTIVITY_ACTIONS: Record<string, (d: ForgeryDashboard) => void> = {
+    cycleFilter: (d) => d.cycleFilter(),
+    prevRun: (d) => d.prevRun(),
+    nextRun: (d) => d.nextRun(),
+    selectUp: (d) => d.move(-1),
+    selectDown: (d) => d.move(1),
+    details: (d) => d.toggleDetails(),
+    stopAgent: (d) => d.stopFocusedAgent(),
+    retryAgent: (d) => void d.retryFocusedAgent(),
+    startFilter: (d) => d.startFiltering(),
+    help: (d) => (d.helpOpen = !d.helpOpen),
+    close: (d) => d.closeOrBack(),
+    viewActivity: (d) => (d.view = "activity"),
+    viewSettings: (d) => (d.view = "settings"),
+    pageUp: (d) => d.scrollPage(-1),
+    pageDown: (d) => d.scrollPage(1),
+    top: (d) => d.scrollTop(),
+    bottom: (d) => d.scrollBottom(),
+    relativeTime: (d) => d.toggleRelativeTime(),
+    eventFilter: (d) => d.cycleEventFilter(),
+  };
+
+  /** Handlers for the inspector-drawer actions. */
+  private static readonly INSPECTOR_ACTIONS: Record<string, (d: ForgeryDashboard) => void> = {
+    scrollUp: (d) => (d.inspectScrollOffset = Math.max(0, d.inspectScrollOffset - 1)),
+    scrollDown: (d) => (d.inspectScrollOffset += 1),
+    pageUp: (d) => (d.inspectScrollOffset = Math.max(0, d.inspectScrollOffset - 6)),
+    pageDown: (d) => (d.inspectScrollOffset += 6),
+    top: (d) => (d.inspectScrollOffset = 0),
+    close: (d) => {
+      d.inspectingAgentId = undefined;
+      d.inspectScrollOffset = 0;
+    },
+  };
+
+  /** Handlers for the text-filter mode actions. */
+  private static readonly FILTER_ACTIONS: Record<string, (d: ForgeryDashboard) => void> = {
+    apply: (d) => (d.filtering = false),
+    cancel: (d) => {
+      d.filtering = false;
+      d.filterText = "";
+    },
+    erase: (d) => (d.filterText = d.filterText.slice(0, -1)),
+  };
+
+  /** Run the binding for `data` in `view`; throws if the keymap names an
+   *  action this component does not implement (caught by tests). */
+  #dispatch(
+    view: KeymapView,
+    actions: Record<string, (d: ForgeryDashboard) => void>,
+    data: string,
+  ): boolean {
+    const binding = findBinding(view, data);
+    if (!binding) return false;
+    const run = actions[binding.action];
+    if (!run) throw new Error(`keymap action "${binding.action}" has no handler in view ${view}`);
+    run(this);
+    return true;
+  }
 
   constructor(
     tui: TUI,
@@ -154,71 +191,22 @@ export class ForgeryDashboard implements Component, Focusable {
       return;
     }
     if (this.inspectingAgentId) {
-      if (matchesKey(data, 'escape') || matchesKey(data, 'q') || matchesKey(data, 'enter')) {
-        this.inspectingAgentId = undefined;
-        this.inspectScrollOffset = 0;
-        this.tui.requestRender();
-        return;
-      }
-      if (matchesKey(data, 'up') || matchesKey(data, 'k')) {
-        this.inspectScrollOffset = Math.max(0, this.inspectScrollOffset - 1);
-        this.tui.requestRender();
-        return;
-      }
-      if (matchesKey(data, 'down') || matchesKey(data, 'j')) {
-        this.inspectScrollOffset += 1;
-        this.tui.requestRender();
-        return;
-      }
-      if (matchesKey(data, 'pageUp')) {
-        this.inspectScrollOffset = Math.max(0, this.inspectScrollOffset - 6);
-        this.tui.requestRender();
-        return;
-      }
-      if (matchesKey(data, 'pageDown')) {
-        this.inspectScrollOffset += 6;
-        this.tui.requestRender();
-        return;
-      }
-      if (matchesKey(data, 'home')) {
-        this.inspectScrollOffset = 0;
+      // Keys not bound in the inspector fall through to the activity view.
+      if (this.#dispatch("inspector", ForgeryDashboard.INSPECTOR_ACTIONS, data)) {
         this.tui.requestRender();
         return;
       }
     }
     // ── live agent text filter (SG-29) ─────────────────────────────
     if (this.filtering) {
-      if (matchesKey(data, 'escape')) {
-        this.filtering = false;
-        this.filterText = "";
-        this.tui.requestRender();
-        return;
+      if (!this.#dispatch("filter", ForgeryDashboard.FILTER_ACTIONS, data)) {
+        // Printable characters extend the filter; anything else is ignored.
+        if (data.length === 1 && data >= " " && data <= "~") this.filterText += data;
       }
-      if (matchesKey(data, 'backspace') || matchesKey(data, 'delete')) {
-        this.filterText = this.filterText.slice(0, -1);
-        this.tui.requestRender();
-        return;
-      }
-      if (matchesKey(data, 'enter')) {
-        this.filtering = false;
-        this.tui.requestRender();
-        return;
-      }
-      if (data.length === 1 && data >= " " && data <= "~") {
-        this.filterText += data;
-        this.tui.requestRender();
-        return;
-      }
-      // Ignore any other key while filtering.
       this.tui.requestRender();
       return;
     }
-    const binding = ForgeryDashboard.KEYS.find((b) =>
-      b.keys.some((k) => matchesKey(data, k)),
-    );
-    if (binding) {
-      binding.run(this);
-    }
+    this.#dispatch("activity", ForgeryDashboard.ACTIVITY_ACTIONS, data);
     this.tui.requestRender();
   }
 
@@ -340,18 +328,6 @@ export class ForgeryDashboard implements Component, Focusable {
     }
   }
 
-  /** Help bar generated from the keymap, compacted to fit `width`. */
-  #helpBar(width: number): string {
-    const parts = ForgeryDashboard.KEYS
-      .filter((b) => b.label)
-      .map((b) => {
-        const key = b.keys[0] === "escape" || b.keys[0] === "q" ? "esc" : String(b.keys[0]);
-        return `${key}=${b.label}`;
-      });
-    const joined = parts.join("  ·  ");
-    return fit(joined, width);
-  }
-
   render(width: number): string[] {
     if (this.helpOpen) return this.#renderHelp(width);
     if (this.inspectingAgentId) {
@@ -363,20 +339,22 @@ export class ForgeryDashboard implements Component, Focusable {
     return this.#renderActivity(width);
   }
 
-  /** Render the help overlay listing every keybinding. */
+  /** Render the help overlay — generated from KEYMAP, grouped by view. */
   #renderHelp(width: number): string[] {
     const theme = this.theme;
     const lines: string[] = [
       theme.fg("text", theme.bold("⌨ /forgery — keybindings")),
-      theme.fg("dim", "press any key or esc to close"),
-      "",
+      theme.fg("dim", "press any key to close"),
     ];
-    const colW = Math.max(10, ...ForgeryDashboard.KEYS.map((b) => b.label.length));
-    ForgeryDashboard.KEYS.forEach((b) => {
-      const keys = b.keys.join("/");
-      lines.push(`  ${theme.fg("muted", keys.padEnd(colW))}  ${b.label}`);
-    });
-    lines.push("", theme.fg("dim", "press any key or esc to close"));
+    const views: KeymapView[] = ["activity", "inspector", "filter"];
+    const keyW = Math.max(...views.flatMap((v) => bindingsFor(v).map((b) => visibleWidth(formatKeys(b.keys)))));
+    for (const view of views) {
+      lines.push("", theme.fg("accent", theme.bold(VIEW_TITLES[view])));
+      for (const b of bindingsFor(view)) {
+        lines.push(`  ${theme.fg("muted", padEnd(formatKeys(b.keys), keyW))}  ${b.label}`);
+      }
+    }
+    lines.push("", theme.fg("dim", "in the text filter, type to narrow the agent list"));
     return panel(lines, { title: "keybindings", width });
   }
 
@@ -469,10 +447,7 @@ export class ForgeryDashboard implements Component, Focusable {
       lines.push(...itemLines);
     }
 
-    const hint = theme.fg(
-      "muted",
-      `tab panes · ←→ runs · ↑↓ select · ⏎ details · ? help · esc close`,
-    );
+    const hint = theme.fg("muted", hintFor("activity"));
     return panel(lines, { title: "⌗ /forgery", bottom: hint, width });
   }
 
@@ -990,7 +965,8 @@ export class ForgeryDashboard implements Component, Focusable {
     const isErrored =
       agent.status === "failed" || agent.status === "stopped" || agent.status === "timed_out";
     const statusColor = isErrored ? "error" : agent.status === "completed" ? "success" : "accent";
-    const statusBadge = theme.fg(statusColor, `[${agent.status}]`);
+    // Glyph AND word, so status never relies on colour alone (goal 41 C6).
+    const statusBadge = `status: ${glyph} ${theme.fg(statusColor, statusWord(agent.status))}`;
 
     const elapsed = agentElapsed(agent, snap.now);
     const durStr = elapsed !== undefined ? formatDuration(elapsed) : "—";
@@ -999,7 +975,7 @@ export class ForgeryDashboard implements Component, Focusable {
 
     // ── Header / Meta ────────────────────────────────────────────────────────
     lines.push(
-      `${glyph} ${theme.fg("text", theme.bold(agent.name))}  ${statusBadge}  ·  ${theme.fg("dim", `id: ${agent.id}`)}`,
+      `${theme.fg("text", theme.bold(agent.name))}  ·  ${statusBadge}  ·  ${theme.fg("dim", `id: ${agent.id}`)}`,
     );
     lines.push(
       theme.fg(
@@ -1076,7 +1052,7 @@ export class ForgeryDashboard implements Component, Focusable {
       );
     }
 
-    const hint = theme.fg("muted", "↑↓/j/k scroll · pgup/pgdn page · esc/enter close");
+    const hint = theme.fg("muted", hintFor("inspector"));
     return panel(visibleSlice, { title: `🔍 agent: ${agent.name}`, bottom: hint, width });
   }
 

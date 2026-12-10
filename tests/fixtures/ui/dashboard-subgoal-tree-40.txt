@@ -7,4 +7,4 @@
 │ │  ├─ [32m✓[0m [0m[1mhandler[0m[0m                      │
 │ │  └─ [90m○[0m [0m[1mrate-limit[0m[0m                   │
 │ └─ [33m⊘[0m [0m[1me2e tests[0m[0m                       │
-╰─ [37mtab panes · ←→ runs · ↑↓ select ·… ─╯
+╰─ [37mtab filter · ←→ runs · ↑↓ select … ─╯
