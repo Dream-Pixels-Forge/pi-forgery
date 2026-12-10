@@ -1,6 +1,6 @@
 # Goal 41 — UI/UX accuracy & display plan
 
-Status: IN PROGRESS — B1–B3 done (PR #30), A1/A2 done (PR #31), A4/A5/A8/B7 done (PR #32), A3/A6/A7 done (PR #33), B4 done (fix/agent-usage-columns). Evidence: golden renders in `tests/fixtures/ui/`.
+Status: IMPLEMENTED on `integration/goal-41` (PRs #29–#41) — all A, B and C items done; awaiting goal-met audit. Evidence: golden renders in `tests/fixtures/ui/`.
 Rule for every item: write/update the golden or unit test first (RED), then fix.
 
 ## A. Display defects (visible today in goldens)
@@ -36,6 +36,11 @@ Rule for every item: write/update the golden or unit test first (RED), then fix.
 4. **Empty/idle states** — explicit copy ("No runs yet — forgery_exec activity appears here") instead of blank panes.
 5. **Help overlay** generated from the real keymap so `?` can never drift from bindings.
 6. **Accessibility** — every status has a glyph *and* a word in details; never colour-only; respects `NO_COLOR`.
+
+## Follow-ups
+
+- Widget agent rows leave one trailing blank column before the right border (cosmetic, since #32).
+- Widget at 40 cols still truncates activity text to keep calls/turns; could drop those first like the dashboard.
 
 ## D. Verification gates
 
