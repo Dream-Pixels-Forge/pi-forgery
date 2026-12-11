@@ -1248,6 +1248,16 @@ test("ForgeryDashboard: agent table fits narrow terminals without cutting column
   }
 });
 
+test("ForgeryDashboard: agent table keeps the time column on very narrow terminals", () => {
+  for (const width of [20, 22, 25, 28, 30, 32, 33, 36]) {
+    const { header, rows } = tableRows(tableDash(), width);
+    assert.ok(/time │$/.test(header), `time is the last header column at ${width}: ${header}`);
+    for (const r of rows) {
+      assert.ok(/(\d+(ms|s|m|h)|<1s|—) │$/.test(r), `row ends with its time at ${width}: ${r}`);
+    }
+  }
+});
+
 test("ForgeryDashboard: agent table drops cost first, then tokens, calls and turns", () => {
   const cols = (w: number) => tableRows(tableDash(), w).header;
   const wide = cols(120);

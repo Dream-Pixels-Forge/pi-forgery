@@ -617,16 +617,18 @@ export class ForgeryDashboard implements Component, Focusable {
 
     const frameSpinner = Math.floor(snap.now / 80) % 10;
 
-    // Column widths. Turns/calls/tokens/cost are optional: on narrow terminals
-    // they are dropped right-to-left (cost first), then the name shrinks, so
-    // the row always fits inside the panel with its time column intact.
+    // Column widths. As the terminal narrows, the table gives up space in this
+    // order so every row fits inside the panel with its time column intact:
+    //   1. drop optional columns right to left (cost, tokens, calls, turns)
+    //   2. shrink the name from 18 to 8
+    //   3. shrink the activity from 8 to 3, then drop it
+    //   4. shrink the name from 8 to 4 (the width of its "name" header)
+    // The smallest layout needs 16 inner columns (a 20-column terminal); below
+    // that, cells are cut off but the panel border stays intact.
     const glyphW = 2;
     const timeW = 6;
     const gap = 1;
     const gutterW = 2; // "▌ " prefix
-    const nameMax = 18; // wider than widget — dashboard has more room
-    const nameMin = 8;
-    const activityMin = 8;
     const optional = [
       { key: "turns", width: 5 },  // "t0".."t99"
       { key: "calls", width: 5 },  // tool call count
@@ -636,26 +638,33 @@ export class ForgeryDashboard implements Component, Focusable {
     type OptionalKey = (typeof optional)[number]["key"];
 
     const panelInnerW = Math.max(1, width - 4);
-    // Every column is followed by one gap except the last (time).
-    const need = (n: number, nameW: number) =>
-      gutterW + glyphW + nameW + activityMin + timeW +
-      optional.slice(0, n).reduce((sum, c) => sum + c.width, 0) + (3 + n) * gap;
+    // Columns other than name and activity, with the gap after each of them.
+    const baseW = (n: number) =>
+      gutterW + glyphW + gap + timeW +
+      optional.slice(0, n).reduce((sum, c) => sum + c.width + gap, 0);
+    // Width left for name + activity (+ the gaps after them) with n optional columns.
+    const room = (n: number) => panelInnerW - baseW(n);
+
     let nOptional = optional.length;
-    while (nOptional > 0 && need(nOptional, nameMax) > panelInnerW) nOptional--;
+    while (nOptional > 0 && room(nOptional) < 18 + gap + 8 + gap) nOptional--;
+    const spare = room(nOptional); // for name + gap [+ activity + gap]
+    let nameW: number;
+    let activityW: number; // 0 = activity column hidden
+    if (spare >= 8 + gap + 3 + gap) {
+      // Name 8..18, activity takes whatever is left (at least 3).
+      nameW = Math.max(8, Math.min(18, spare - gap - 8 - gap));
+      activityW = spare - nameW - 2 * gap;
+    } else {
+      activityW = 0;
+      nameW = Math.max(4, spare - gap);
+    }
     const shown = optional.slice(0, nOptional);
-    const show = new Set<OptionalKey>(shown.map((c) => c.key));
-    const nameW = Math.max(nameMin, Math.min(nameMax, nameMax - (need(nOptional, nameMax) - panelInnerW)));
-    const activityW = Math.max(
-      activityMin,
-      panelInnerW - (need(nOptional, nameW) - activityMin),
-    );
-    const widthOf = (key: OptionalKey) => optional.find((c) => c.key === key)!.width;
 
     // Header
     const headerCells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
       { text: theme.fg("dim", "⬤"),       width: glyphW },
       { text: theme.fg("dim", "name"),     width: nameW,   align: "left" },
-      { text: theme.fg("dim", "activity"), width: activityW },
+      ...(activityW > 0 ? [{ text: theme.fg("dim", "activity"), width: activityW }] : []),
       ...shown.map((c) => ({ text: theme.fg("dim", c.key), width: c.width, align: "right" as const })),
       { text: theme.fg("dim", "time"),     width: timeW,   align: "right" },
     ];
@@ -710,21 +719,13 @@ export class ForgeryDashboard implements Component, Focusable {
       const cost   = agent.usage?.cost   !== undefined ? formatCost(agent.usage.cost)     : "—";
       const elapsed = agentElapsed(agent, snap.now);
       const time   = elapsed !== undefined ? formatDuration(elapsed) : "—";
+      const values: Record<OptionalKey, string> = { turns, calls, tokens, cost };
 
       const cells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
         { text: glyph,    width: glyphW },
         { text: name,     width: nameW },
-        { text: activity, width: activityW },
-        ...(
-          [
-            ["turns", turns],
-            ["calls", calls],
-            ["tokens", tokens],
-            ["cost", cost],
-          ] as Array<[OptionalKey, string]>
-        )
-          .filter(([key]) => show.has(key))
-          .map(([key, text]) => ({ text, width: widthOf(key), align: "right" as const })),
+        ...(activityW > 0 ? [{ text: activity, width: activityW }] : []),
+        ...shown.map((c) => ({ text: values[c.key], width: c.width, align: "right" as const })),
         { text: time,     width: timeW,   align: "right" },
       ];
 
