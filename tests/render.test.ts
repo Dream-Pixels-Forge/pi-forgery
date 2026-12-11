@@ -951,6 +951,109 @@ test("ForgeryDashboard: widget expanded pane scrolls long agent text", () => {
   assert.ok(scrolledText.length > 0, "scrolled output should have content");
 });
 
+// ── SG-28: dashboard agent waterfall timeline ─────────────────────────
+
+test("ForgeryDashboard: `w` toggles timeline mode", () => {
+  const store = new ForgeryActivityStore();
+  store.start("run-1", { name: "demo" });
+  const now = 1_700_000_000_000;
+  const run = store.get("run-1")!;
+  run.startedAt = now - 10_000;
+  run.finishedAt = now;
+  store.addAgent({
+    id: "a-1",
+    name: "planner",
+    task: "plan",
+    status: "completed",
+    runId: "run-1",
+    startedAt: now - 9000,
+    finishedAt: now - 7000,
+    updatedAt: now - 7000,
+  });
+  const dash = new ForgeryDashboard(
+    { requestRender: () => {} },
+    stubTheme(),
+    {} as never,
+    {
+      snapshot: () => store.snapshot(),
+      done: () => {},
+      hostCalls: [],
+      agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+    },
+  );
+  assert.equal((dash as any).timelineMode, false, "timeline off initially");
+  dash.handleInput("w");
+  assert.equal((dash as any).timelineMode, true, "w turns timeline on");
+  dash.handleInput("w");
+  assert.equal((dash as any).timelineMode, false, "w toggles timeline off");
+});
+
+test("ForgeryDashboard: timeline renders agent bars with labels", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "demo" });
+  const run = store.get("run-1")!;
+  run.startedAt = now - 10_000;
+  run.finishedAt = now;
+  store.addAgent({
+    id: "a-1",
+    name: "planner",
+    task: "plan",
+    status: "completed",
+    runId: "run-1",
+    startedAt: now - 9000,
+    finishedAt: now - 7000,
+    updatedAt: now - 7000,
+  });
+  store.addAgent({
+    id: "a-2",
+    name: "researcher",
+    task: "research",
+    status: "completed",
+    runId: "run-1",
+    startedAt: now - 8000,
+    finishedAt: now - 4000,
+    updatedAt: now - 4000,
+  });
+  const dash = new ForgeryDashboard(
+    { requestRender: () => {} },
+    stubTheme(),
+    {} as never,
+    {
+      snapshot: () => store.snapshot(),
+      done: () => {},
+      hostCalls: [],
+      agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+    },
+  );
+  dash.handleInput("w");
+  const lines = dash.render(100);
+  const text = lines.join("\n");
+  assert.ok(text.includes("planner"), "planner label shown");
+  assert.ok(text.includes("researcher"), "researcher label shown");
+  assert.ok(/\[░*█+░*\]/.test(text), "timeline bar rendered");
+});
+
+test("ForgeryDashboard: timeline shows empty state when no agents", () => {
+  const store = new ForgeryActivityStore();
+  store.start("run-1", { name: "empty" });
+  const dash = new ForgeryDashboard(
+    { requestRender: () => {} },
+    stubTheme(),
+    {} as never,
+    {
+      snapshot: () => store.snapshot(),
+      done: () => {},
+      hostCalls: [],
+      agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+    },
+  );
+  dash.handleInput("w");
+  const lines = dash.render(100);
+  const text = lines.join("\n");
+  assert.ok(text.includes("no agents"), "empty state message shown");
+});
+
 // ── SG-19: dashboard events timeline & items ──────────────────────────
 
 function dashboardWithEvents(): { dash: ForgeryDashboard; store: ForgeryActivityStore } {

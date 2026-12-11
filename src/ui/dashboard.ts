@@ -33,6 +33,7 @@ import {
   formatCost,
   formatToolBreadcrumbs,
   formatDuration,
+  formatTimelineBar,
   formatTokens,
   oneLine,
   safeText,
@@ -58,8 +59,8 @@ export interface ForgeryDashboardOptions {
   hostCalls: string[];
   /** Agent runner config (settings view). */
   agentConfig: { maxConcurrent: number; piBinary: string };
-  /** Agent runner, for lifecycle operations (stop/retry). */
-  runner: AgentRunner;
+  /** Agent runner, for lifecycle operations (stop/retry). Optional in tests. */
+  runner?: AgentRunner;
   /** Available terminal rows (used for height-aware layout). */
   rows?: number;
 }
@@ -97,6 +98,8 @@ export class ForgeryDashboard implements Component, Focusable {
   private filtering = false;
   /** Live filter text — agents whose name/task/status contain it (case-insensitive). */
   private filterText = "";
+  /** SG-28: waterfall timeline mode for the agents pane (`w` key). */
+  private timelineMode = false;
   private opts: ForgeryDashboardOptions;
 
   /** Declarative keymap — drives both handling and the help bar so they can't drift. */
@@ -124,6 +127,7 @@ export class ForgeryDashboard implements Component, Focusable {
     { keys: ["end"], label: "bottom", run: (d) => d.scrollBottom() },
     { keys: ["t"], label: "relative time", run: (d) => d.toggleRelativeTime() },
     { keys: ["f"], label: "event filter", run: (d) => d.cycleEventFilter() },
+    { keys: ["w"], label: "timeline", run: (d) => (d.timelineMode = !d.timelineMode) },
   ];
 
   constructor(
@@ -271,7 +275,7 @@ export class ForgeryDashboard implements Component, Focusable {
     );
     const agent = agents[this.entityIndex];
     if (!agent) return;
-    this.opts.runner.stop(agent.id);
+    this.opts.runner?.stop(agent.id);
   }
 
   /** Retry the currently focused agent (SG-29: `r` key). Only failed/stopped/
@@ -284,7 +288,7 @@ export class ForgeryDashboard implements Component, Focusable {
     );
     const agent = agents[this.entityIndex];
     if (!agent) return;
-    await this.opts.runner.retry(agent.id);
+    await this.opts.runner?.retry(agent.id);
   }
 
   /** Toggle details/inspection drawer for the focused agent entity. */
@@ -412,14 +416,9 @@ export class ForgeryDashboard implements Component, Focusable {
     this.entityIndex = Math.max(0, Math.min(agents.length - 1, this.entityIndex));
     const subgoals = focus.subgoals ?? [];
 
-    const agentLines = this.#renderAgentLines(
-      agents,
-      theme,
-      frame,
-      this.entityIndex,
-      snap,
-      width,
-    );
+    const agentLines = this.timelineMode
+      ? this.#renderTimeline(width, focus, agents, snap, theme)
+      : this.#renderAgentLines(agents, theme, frame, this.entityIndex, snap, width);
     const subgoalLines = this.#renderSubgoalLines(subgoals, theme, frame);
 
     // Height-aware layout: compute rows available for panes after header/summary.
@@ -461,6 +460,40 @@ export class ForgeryDashboard implements Component, Focusable {
     return panel(lines, { title: "⌗ /forgery", bottom: fit(hint, width - 4) }).map((l) =>
       fit(l, width),
     );
+  }
+
+  /** SG-28: Gantt-style waterfall of the focused run's agents. Running
+   *  agents (no finishedAt) extend to `snap.now`. */
+  #renderTimeline(
+    width: number,
+    focus: ForgeryRun,
+    agents: ForgeryAgentRecord[],
+    snap: ForgerySnapshot,
+    theme: Theme,
+  ): string[] {
+    const lines: string[] = [theme.fg("accent", "timeline")];
+    if (agents.length === 0) {
+      lines.push(theme.fg("dim", "  no agents in this run"));
+      return lines;
+    }
+    const ends = agents.map((a) => a.finishedAt ?? snap.now);
+    const runStart = Math.min(focus.startedAt, ...agents.map((a) => a.startedAt));
+    const runEnd = Math.max(focus.finishedAt ?? snap.now, ...ends);
+    const nameW = 18;
+    const durW = 7;
+    const cells = Math.max(4, width - 4 - 2 - nameW - 1 - durW - 1 - 2);
+    agents.forEach((a, i) => {
+      const end = ends[i]!;
+      const bar = formatTimelineBar(a.startedAt, end, runStart, runEnd, cells);
+      const raw = fit(safeText(a.name), nameW);
+      const name = raw + " ".repeat(Math.max(0, nameW - visibleWidth(raw)));
+      const color: ThemeColor =
+        a.status === "failed" ? "error" : a.status === "running" ? "accent" : "success";
+      const dur = formatDuration(end - a.startedAt).padStart(durW);
+      const sel = i === this.entityIndex ? theme.fg("accent", "▌ ") : "  ";
+      lines.push(`${sel}${name} ${theme.fg(color, bar)} ${theme.fg("dim", dur)}`);
+    });
+    return lines;
   }
 
   /** Tab bar: every run, active highlighted with ‹ › and a status glyph. */
