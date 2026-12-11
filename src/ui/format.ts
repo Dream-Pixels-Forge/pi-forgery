@@ -659,39 +659,39 @@ const PANEL = {
 /** Wrap lines in a rounded, width-aware panel with optional top title and bottom hint. */
 export function panel(
   lines: string[],
-  opts: { title?: string; bottom?: string } = {},
+  opts: { title?: string; bottom?: string; width?: number } = {},
 ): string[] {
   const hasContent = lines.length > 0 || !!opts.title || !!opts.bottom;
   if (!hasContent) return [];
-  const contentWidth = Math.max(...lines.map((l) => vw(l)));
-  const titleW = opts.title ? vw(opts.title) + 2 : 0;
-  const bottomW = opts.bottom ? vw(opts.bottom) + 2 : 0;
-  const width = Math.max(contentWidth, titleW, bottomW) + 4; // 2 borders + 2 padding
-
+  let width: number;
+  if (opts.width !== undefined) {
+    // Fixed size: content is fit inside the border instead of growing the box.
+    width = Math.max(4, opts.width);
+  } else {
+    const contentWidth = Math.max(0, ...lines.map((l) => vw(l)));
+    const titleW = opts.title ? vw(opts.title) + 2 : 0;
+    const bottomW = opts.bottom ? vw(opts.bottom) + 2 : 0;
+    width = Math.max(contentWidth, titleW, bottomW) + 4; // 2 borders + 2 padding
+  }
   const inner = width - 4;
+
   const top = opts.title
-    ? borderedTitle(PANEL, opts.title, inner, width)
+    ? borderedTitle(PANEL.tl, PANEL.tr, fit(opts.title, inner), width)
     : PANEL.tl + PANEL.h.repeat(width - 2) + PANEL.tr;
 
-  const body = lines.map((l) => PANEL.v + " " + padEnd(l, width - 4) + " " + PANEL.v);
+  const body = lines.map((l) => PANEL.v + " " + padEnd(fit(l, inner), inner) + " " + PANEL.v);
   const btm = opts.bottom
-    ? borderedTitle(PANEL, opts.bottom, inner, width)
+    ? borderedTitle(PANEL.bl, PANEL.br, fit(opts.bottom, inner), width)
     : PANEL.bl + PANEL.h.repeat(width - 2) + PANEL.br;
   return [top, ...body, btm];
 }
 
-/** Build a border line with a centered title (reused by box and panel). */
-function borderedTitle(
-  corners: { tl: string; tr: string; bl: string; br: string; h: string; v: string },
-  title: string,
-  inner: number,
-  width: number,
-): string {
-  const titleLen = vw(title);
-  const available = inner - titleLen - 2; // 2 for spaces around title
-  const left = Math.max(0, Math.floor(available / 2));
-  const right = Math.max(0, available - left);
-  return `${corners.tl}${corners.h.repeat(left)} ${title} ${corners.h.repeat(right)}${corners.tr}`;
+/** Build a border line with a centered title. */
+function borderedTitle(left: string, right: string, title: string, width: number): string {
+  // Exactly `width` columns: corner + run + " title " + run + corner.
+  const available = Math.max(0, width - 2 - vw(title) - 2);
+  const l = Math.floor(available / 2);
+  return `${left}${PANEL.h.repeat(l)} ${title} ${PANEL.h.repeat(available - l)}${right}`;
 }
 
 /** Format a single call's summary line for display. */

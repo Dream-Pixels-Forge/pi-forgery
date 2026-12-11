@@ -1172,6 +1172,37 @@ test("ForgeryDashboard: timeline renders 25 parallel agents within width", () =>
   }
 });
 
+test("ForgeryDashboard: panel right border is intact at any width (table and timeline)", () => {
+  const store = new ForgeryActivityStore();
+  const now = Date.now();
+  store.start("run-1", { name: "a fairly long run name for the tab bar and summary" });
+  store.addAgent({
+    id: "a-1", name: "planner", task: "plan a very long task description ".repeat(5),
+    status: "running", runId: "run-1", startedAt: now - 3000, updatedAt: now,
+  });
+  for (const width of [50, 80, 120]) {
+    for (const timeline of [false, true]) {
+      const dash = timelineDash(store);
+      if (!timeline) dash.handleInput("w");
+      const lines = dash.render(width).map(cleanWidth);
+      for (const l of lines) {
+        assert.equal(visibleWidth(l), width, `exact width ${width}: ${l}`);
+        assert.ok(/[╮│╯]$/.test(l), `ends with border at ${width} (timeline=${timeline}): ${l}`);
+      }
+    }
+  }
+});
+
+test("ForgeryDashboard: tab bar fits inside the panel (elapsed time not cut off)", () => {
+  const store = new ForgeryActivityStore();
+  store.start("run-1", { name: "demo" });
+  for (const width of [60, 100]) {
+    const tab = timelineDash(store).render(width).map(cleanWidth)[1]!;
+    assert.ok(tab.includes("demo"), `tab bar row: ${tab}`);
+    assert.ok(!/…\s*│$/.test(tab), `tab bar not truncated at ${width}: ${tab}`);
+  }
+});
+
 // ── SG-19: dashboard events timeline & items ──────────────────────────
 
 function dashboardWithEvents(): { dash: ForgeryDashboard; store: ForgeryActivityStore } {

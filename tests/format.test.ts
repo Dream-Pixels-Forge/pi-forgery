@@ -35,7 +35,9 @@ import {
   truncate,
   vw,
   formatTimelineBar,
+  panel,
 } from "../src/ui/format.js";
+import { visibleWidth } from "@earendil-works/pi-tui";
 
 test("formatTokens", () => {
   assert.equal(formatTokens(0), "0");
@@ -494,4 +496,24 @@ test("formatTimelineBar: agent entirely before run start clamps", () => {
 test("formatTimelineBar: agent entirely after run end clamps", () => {
   const bar = formatTimelineBar(1500, 2000, 0, 1000, 10);
   assert.equal(bar, "[░░░░░░░░░░]");
+});
+
+// ── panel borders ─────────────────────────────────────────────────────
+
+test("panel: titled borders are as wide as the body", () => {
+  const p = panel(["abc", "hello world"], { title: "T", bottom: "B" });
+  const widths = p.map((l) => visibleWidth(l));
+  assert.ok(widths.every((w) => w === widths[1]), `all lines same width: ${widths}`);
+});
+
+test("panel: bottom border uses bottom corners", () => {
+  const p = panel(["abc"], { title: "T", bottom: "B" });
+  assert.ok(p[0]!.startsWith("╭") && p[0]!.endsWith("╮"), "top corners");
+  assert.ok(p.at(-1)!.startsWith("╰") && p.at(-1)!.endsWith("╯"), `bottom corners: ${p.at(-1)}`);
+});
+
+test("panel: width option fixes size and fits long content inside the border", () => {
+  const p = panel(["x".repeat(200), "short"], { title: "T", bottom: "B", width: 40 });
+  for (const l of p) assert.equal(visibleWidth(l), 40, `line is exactly 40: ${l}`);
+  for (const l of p.slice(1, -1)) assert.ok(l.endsWith(" │"), `right border kept: ${l}`);
 });

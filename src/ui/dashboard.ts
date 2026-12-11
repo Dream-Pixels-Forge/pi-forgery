@@ -378,7 +378,7 @@ export class ForgeryDashboard implements Component, Focusable {
       lines.push(`  ${theme.fg("muted", keys.padEnd(colW))}  ${b.label}`);
     });
     lines.push("", theme.fg("dim", "press any key or esc to close"));
-    return panel(lines, { title: "keybindings" }).map((l) => fit(l, width));
+    return panel(lines, { title: "keybindings", width });
   }
 
   #renderActivity(width: number): string[] {
@@ -392,13 +392,13 @@ export class ForgeryDashboard implements Component, Focusable {
     const lines: string[] = [];
 
     // Tab bar: every run, active highlighted with ‹ ›.
-    lines.push(...this.#renderTabBar(width, runs, this.runIndex, theme, snap));
+    lines.push(...this.#renderTabBar(width - 4, runs, this.runIndex, theme, snap));
     lines.push("");
 
     if (!focus) {
       lines.push(theme.fg("dim", "no runs yet"));
       lines.push(theme.fg("dim", `host calls: ${this.opts.hostCalls.length} · agents: ${snap.agents.length}`));
-      return panel(lines, { title: "⌗ /forgery" }).map((l) => fit(l, width));
+      return panel(lines, { title: "⌗ /forgery", width });
     }
 
     // Summary block: goal, progress bar, agent counts, tokens, cost.
@@ -422,7 +422,7 @@ export class ForgeryDashboard implements Component, Focusable {
     const subgoalLines = this.#renderSubgoalLines(subgoals, theme, frame);
 
     // Height-aware layout: compute rows available for panes after header/summary.
-    const headerLines = this.#renderTabBar(width, runs, this.runIndex, theme, snap).length + 1;
+    const headerLines = this.#renderTabBar(width - 4, runs, this.runIndex, theme, snap).length + 1;
     const summaryLines = this.#renderSummary(width, focus, snap, theme).length + 1;
     const hintLines = 1;
     const paneRows = Math.max(3, this.rows - headerLines - summaryLines - hintLines - 2);
@@ -457,9 +457,7 @@ export class ForgeryDashboard implements Component, Focusable {
       "muted",
       `tab panes · ←→ runs · ↑↓ select · ⏎ details · ? help · esc close`,
     );
-    return panel(lines, { title: "⌗ /forgery", bottom: fit(hint, width - 4) }).map((l) =>
-      fit(l, width),
-    );
+    return panel(lines, { title: "⌗ /forgery", bottom: hint, width });
   }
 
   /** SG-28: Gantt-style waterfall of the focused run's agents. Running
@@ -993,7 +991,7 @@ export class ForgeryDashboard implements Component, Focusable {
         "",
         theme.fg("dim", "press esc or enter to return"),
       ];
-      return panel(emptyLines, { title: "🔍 agent inspector" }).map((l) => fit(l, width));
+      return panel(emptyLines, { title: "🔍 agent inspector", width });
     }
 
     const lines: string[] = [];
@@ -1093,9 +1091,7 @@ export class ForgeryDashboard implements Component, Focusable {
     }
 
     const hint = theme.fg("muted", "↑↓/j/k scroll · pgup/pgdn page · esc/enter close");
-    return panel(visibleSlice, { title: `🔍 agent: ${agent.name}`, bottom: fit(hint, width - 4) }).map((l) =>
-      fit(l, width),
-    );
+    return panel(visibleSlice, { title: `🔍 agent: ${agent.name}`, bottom: hint, width });
   }
 
 }
