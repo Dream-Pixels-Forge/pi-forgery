@@ -59,8 +59,8 @@ export interface ForgeryDashboardOptions {
   hostCalls: string[];
   /** Agent runner config (settings view). */
   agentConfig: { maxConcurrent: number; piBinary: string };
-  /** Agent runner, for lifecycle operations (stop/retry). Optional in tests. */
-  runner?: AgentRunner;
+  /** Agent runner, for lifecycle operations (stop/retry). */
+  runner: AgentRunner;
   /** Available terminal rows (used for height-aware layout). */
   rows?: number;
 }
@@ -275,7 +275,7 @@ export class ForgeryDashboard implements Component, Focusable {
     );
     const agent = agents[this.entityIndex];
     if (!agent) return;
-    this.opts.runner?.stop(agent.id);
+    this.opts.runner.stop(agent.id);
   }
 
   /** Retry the currently focused agent (SG-29: `r` key). Only failed/stopped/
@@ -288,7 +288,7 @@ export class ForgeryDashboard implements Component, Focusable {
     );
     const agent = agents[this.entityIndex];
     if (!agent) return;
-    await this.opts.runner?.retry(agent.id);
+    await this.opts.runner.retry(agent.id);
   }
 
   /** Toggle details/inspection drawer for the focused agent entity. */

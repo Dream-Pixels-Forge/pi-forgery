@@ -5,6 +5,7 @@
  */
 
 import { homedir } from "node:os";
+import type { AgentRunner } from "../src/agents/runner.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ForgeryFooter, type ForgeryFooterContext } from "../src/ui/footer.js";
@@ -22,6 +23,11 @@ const ANSI: Record<string, string> = {
   warning: "33",
   border: "36",
 };
+/** Inert runner stub: the dashboard requires a runner for stop/retry. */
+function stubRunner(): AgentRunner {
+  return { stop: () => undefined, retry: async () => undefined } as unknown as AgentRunner;
+}
+
 function stubTheme() {
   return {
     fg: (color: string, text: string) => `\x1b[${ANSI[color] ?? "0"}m${text}\x1b[0m`,
@@ -518,6 +524,7 @@ function dashboardWithRuns(runNames: string[]): { dash: ForgeryDashboard; done: 
       },
       hostCalls: ["pi.read", "agents.run"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   return { dash, done: () => closed };
@@ -588,6 +595,7 @@ test("ForgeryDashboard: settings Enter does not close overlay", () => {
       },
       hostCalls: [],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   dash.handleInput("2"); // switch to settings
@@ -637,6 +645,7 @@ function dashboardWithAgents(agents: ForgeryAgentRecord[]): { dash: ForgeryDashb
       done: () => {},
       hostCalls: ["pi.read"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   return { dash };
@@ -903,6 +912,7 @@ function dashboardWithLongAgent(): { dash: ForgeryDashboard; store: ForgeryActiv
       done: () => {},
       hostCalls: ["pi.read"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   return { dash, store };
@@ -979,6 +989,7 @@ test("ForgeryDashboard: `w` toggles timeline mode", () => {
       done: () => {},
       hostCalls: [],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   assert.equal((dash as any).timelineMode, false, "timeline off initially");
@@ -1024,6 +1035,7 @@ test("ForgeryDashboard: timeline renders agent bars with labels", () => {
       done: () => {},
       hostCalls: [],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   dash.handleInput("w");
@@ -1046,6 +1058,7 @@ test("ForgeryDashboard: timeline shows empty state when no agents", () => {
       done: () => {},
       hostCalls: [],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   dash.handleInput("w");
@@ -1107,6 +1120,7 @@ function dashboardWithEvents(): { dash: ForgeryDashboard; store: ForgeryActivity
       done: () => {},
       hostCalls: ["pi.read"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   return { dash, store };
@@ -1151,6 +1165,7 @@ test("ForgeryDashboard: items pane hidden when no items", () => {
       done: () => {},
       hostCalls: ["pi.read"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   const out = dash.render(200).join("\n");
