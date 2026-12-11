@@ -5,6 +5,7 @@
  */
 
 import { homedir } from "node:os";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import type { AgentRunner } from "../src/agents/runner.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -1065,6 +1066,110 @@ test("ForgeryDashboard: timeline shows empty state when no agents", () => {
   const lines = dash.render(100);
   const text = lines.join("\n");
   assert.ok(text.includes("no agents"), "empty state message shown");
+});
+
+/** Build a timeline-mode dashboard over a store, with room for many rows. */
+function timelineDash(store: ForgeryActivityStore, rows = 100): ForgeryDashboard {
+  const dash = new ForgeryDashboard({ requestRender: () => {} }, stubTheme(), {} as never, {
+    snapshot: () => store.snapshot(),
+    done: () => {},
+    hostCalls: [],
+    agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+    runner: stubRunner(),
+    rows,
+  });
+  dash.handleInput("w");
+  return dash;
+}
+
+/** The timeline bar on the line labelled `name` (ANSI stripped). */
+function barFor(lines: string[], name: string): string | undefined {
+  const line = lines.map(cleanWidth).find((l) => new RegExp(`\\b${name}\\s`).test(l));
+  return line?.match(/\[[░█]+\]/)?.[0];
+}
+
+test("ForgeryDashboard: timeline bar cells match agent start and duration", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "exact" });
+  const run = store.get("run-1")!;
+  run.startedAt = now - 10_000;
+  run.finishedAt = now;
+  // 20%–60% of the run span.
+  store.addAgent({
+    id: "a-1", name: "mid", task: "t", status: "completed", runId: "run-1",
+    startedAt: now - 8000, finishedAt: now - 4000, updatedAt: now - 4000,
+  });
+  const bar = barFor(timelineDash(store).render(100), "mid");
+  assert.ok(bar, "bar rendered for agent");
+  const cells = bar!.length - 2;
+  const first = bar!.indexOf("█") - 1;
+  const last = bar!.lastIndexOf("█") - 1;
+  assert.equal(first, Math.floor(0.2 * cells), "bar starts at 20% of the run");
+  assert.equal(last + 1, Math.ceil(0.6 * cells), "bar ends at 60% of the run");
+});
+
+test("ForgeryDashboard: timeline running agent extends to the end", () => {
+  const store = new ForgeryActivityStore();
+  const now = Date.now();
+  store.start("run-1", { name: "live" });
+  store.get("run-1")!.startedAt = now - 10_000;
+  store.addAgent({
+    id: "a-1", name: "busy", task: "t", status: "running", runId: "run-1",
+    startedAt: now - 5000, updatedAt: now,
+  });
+  const bar = barFor(timelineDash(store).render(100), "busy");
+  assert.ok(bar, "bar rendered for running agent");
+  assert.ok(bar!.endsWith("█]"), `running bar reaches the last cell: ${bar}`);
+  assert.ok(bar!.startsWith("[░"), "running bar starts after the run start");
+});
+
+test("ForgeryDashboard: timeline excludes agents from other runs", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "mine" });
+  store.start("run-2", { name: "other" });
+  for (const [id, runId, name] of [["a-1", "run-1", "ours"], ["a-2", "run-2", "intruder"]]) {
+    store.addAgent({
+      id: id!, name: name!, task: "t", status: "completed", runId: runId!,
+      startedAt: now - 5000, finishedAt: now - 1000, updatedAt: now - 1000,
+    });
+  }
+  const dash = timelineDash(store);
+  // Focus run-1 explicitly by index.
+  const runs = store.snapshot().runs;
+  (dash as any).runIndex = runs.findIndex((r) => r.id === "run-1");
+  const text = dash.render(100).map(cleanWidth).join("\n");
+  assert.ok(text.includes("ours"), "focused run's agent shown");
+  assert.ok(!text.includes("intruder"), "other run's agent not shown");
+});
+
+test("ForgeryDashboard: timeline renders 25 parallel agents within width", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "wide" });
+  const run = store.get("run-1")!;
+  run.startedAt = now - 25_000;
+  run.finishedAt = now;
+  for (let i = 0; i < 25; i++) {
+    store.addAgent({
+      id: `a-${i}`, name: `agent${i}`, task: "t", status: "completed", runId: "run-1",
+      startedAt: now - 25_000 + i * 1000, finishedAt: now - 25_000 + (i + 1) * 1000,
+      updatedAt: now,
+    });
+  }
+  for (const width of [60, 120]) {
+    const lines = timelineDash(store).render(width);
+    for (const l of lines) {
+      assert.ok(visibleWidth(l) <= width, `line fits width ${width}: ${cleanWidth(l)}`);
+    }
+    for (let i = 0; i < 25; i++) {
+      const bar = barFor(lines, `agent${i}`);
+      assert.ok(bar, `agent${i} has a bar at width ${width}`);
+      const cells = bar!.length - 2;
+      assert.equal(bar!.indexOf("█") - 1, Math.floor((i / 25) * cells), `agent${i} start cell`);
+    }
+  }
 });
 
 // ── SG-19: dashboard events timeline & items ──────────────────────────
