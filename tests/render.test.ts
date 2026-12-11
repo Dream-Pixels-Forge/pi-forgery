@@ -1203,6 +1203,69 @@ test("ForgeryDashboard: tab bar fits inside the panel (elapsed time not cut off)
   }
 });
 
+/** Table-mode dashboard with a running agent, a long-named agent and usage figures. */
+function tableDash(): ForgeryDashboard {
+  const store = new ForgeryActivityStore();
+  const now = Date.now();
+  store.start("run-1", { name: "narrow" });
+  store.addAgent({
+    id: "a-1", name: "planner", task: "plan", status: "running", runId: "run-1",
+    startedAt: now - 3000, updatedAt: now, current: "reading the spec",
+    usage: { input: 10, output: 1200, cost: 0.12 } as never,
+  });
+  store.addAgent({
+    id: "a-2", name: "a-very-long-agent-name-indeed", task: "t", status: "completed",
+    runId: "run-1", startedAt: now - 9000, finishedAt: now - 1000, updatedAt: now - 1000,
+  });
+  const dash = timelineDash(store);
+  dash.handleInput("w"); // back to table view
+  return dash;
+}
+
+/** The table header row and agent rows (ANSI stripped). */
+function tableRows(dash: ForgeryDashboard, width: number): { header: string; rows: string[] } {
+  const lines = dash.render(width).map(cleanWidth);
+  const h = lines.findIndex((l) => /\bname\b/.test(l) && /\btime\b/.test(l));
+  assert.ok(h >= 0, `table header present at width ${width}:\n${lines.join("\n")}`);
+  return { header: lines[h]!, rows: lines.slice(h + 1, h + 3) };
+}
+
+test("ForgeryDashboard: agent table keeps every column at wide widths", () => {
+  const { header } = tableRows(tableDash(), 120);
+  for (const col of ["name", "activity", "turns", "calls", "tokens", "cost", "time"]) {
+    assert.ok(header.includes(col), `${col} column shown at 120: ${header}`);
+  }
+});
+
+test("ForgeryDashboard: agent table fits narrow terminals without cutting columns", () => {
+  for (const width of [40, 50, 60, 80]) {
+    const { header, rows } = tableRows(tableDash(), width);
+    assert.ok(/time │$/.test(header), `time is the last header column at ${width}: ${header}`);
+    assert.ok(rows.some((r) => r.includes("planner")), `agent name visible at ${width}: ${rows.join(" / ")}`);
+    for (const r of rows) {
+      assert.ok(/(\d+(ms|s|m|h)|<1s|—) │$/.test(r), `row ends with its time at ${width}: ${r}`);
+    }
+  }
+});
+
+test("ForgeryDashboard: agent table drops cost first, then tokens, calls and turns", () => {
+  const cols = (w: number) => tableRows(tableDash(), w).header;
+  const wide = cols(120);
+  assert.ok(wide.includes("cost"));
+  const narrow = cols(40);
+  for (const col of ["cost", "tokens", "calls", "turns"]) {
+    assert.ok(!narrow.includes(col), `${col} dropped at 40: ${narrow}`);
+  }
+  // Dropping is ordered: any width that keeps cost also keeps the others.
+  for (let w = 40; w <= 120; w += 2) {
+    const h = cols(w);
+    const has = ["turns", "calls", "tokens", "cost"].map((c) => h.includes(c));
+    for (let i = 1; i < has.length; i++) {
+      assert.ok(!has[i] || has[i - 1], `at ${w}, ${["turns", "calls", "tokens", "cost"][i]} kept only if the column before it is kept: ${h}`);
+    }
+  }
+});
+
 // ── SG-19: dashboard events timeline & items ──────────────────────────
 
 function dashboardWithEvents(): { dash: ForgeryDashboard; store: ForgeryActivityStore } {

@@ -617,32 +617,46 @@ export class ForgeryDashboard implements Component, Focusable {
 
     const frameSpinner = Math.floor(snap.now / 80) % 10;
 
-    // Fixed column widths (must match row layout below).
-    const glyphW  = 2;
-    const nameW   = 18; // wider than widget — dashboard has more room
-    const turnsW  = 5;  // "t0".."t99" / "turns"
-    const toolW   = 5;  // tool call count / "calls"
-    const tokensW = 6;
-    const costW   = 6;
-    const timeW   = 6;
-    const gap     = 1;
-    const gutterW = 2;  // "▌ " prefix
+    // Column widths. Turns/calls/tokens/cost are optional: on narrow terminals
+    // they are dropped right-to-left (cost first), then the name shrinks, so
+    // the row always fits inside the panel with its time column intact.
+    const glyphW = 2;
+    const timeW = 6;
+    const gap = 1;
+    const gutterW = 2; // "▌ " prefix
+    const nameMax = 18; // wider than widget — dashboard has more room
+    const nameMin = 8;
+    const activityMin = 8;
+    const optional = [
+      { key: "turns", width: 5 },  // "t0".."t99"
+      { key: "calls", width: 5 },  // tool call count
+      { key: "tokens", width: 6 },
+      { key: "cost", width: 6 },
+    ] as const;
+    type OptionalKey = (typeof optional)[number]["key"];
 
-    // Activity column is flex: width = (inner panel width: width - 4) - gutter - all fixed - gaps
-    const panelInnerW = Math.max(20, width - 4);
-    const fixedSum = gutterW + glyphW + nameW + turnsW + toolW + tokensW + costW + timeW;
-    const nGaps    = 7; // gaps between: glyph-name, name-activity, activity-turns, turns-tool, tool-tokens, tokens-cost, cost-time
-    const activityW = Math.max(6, panelInnerW - fixedSum - nGaps);
+    const panelInnerW = Math.max(1, width - 4);
+    // Every column is followed by one gap except the last (time).
+    const need = (n: number, nameW: number) =>
+      gutterW + glyphW + nameW + activityMin + timeW +
+      optional.slice(0, n).reduce((sum, c) => sum + c.width, 0) + (3 + n) * gap;
+    let nOptional = optional.length;
+    while (nOptional > 0 && need(nOptional, nameMax) > panelInnerW) nOptional--;
+    const shown = optional.slice(0, nOptional);
+    const show = new Set<OptionalKey>(shown.map((c) => c.key));
+    const nameW = Math.max(nameMin, Math.min(nameMax, nameMax - (need(nOptional, nameMax) - panelInnerW)));
+    const activityW = Math.max(
+      activityMin,
+      panelInnerW - (need(nOptional, nameW) - activityMin),
+    );
+    const widthOf = (key: OptionalKey) => optional.find((c) => c.key === key)!.width;
 
     // Header
     const headerCells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
       { text: theme.fg("dim", "⬤"),       width: glyphW },
       { text: theme.fg("dim", "name"),     width: nameW,   align: "left" },
       { text: theme.fg("dim", "activity"), width: activityW },
-      { text: theme.fg("dim", "turns"),    width: turnsW,  align: "right" },
-      { text: theme.fg("dim", "calls"),    width: toolW,   align: "right" },
-      { text: theme.fg("dim", "tokens"),   width: tokensW, align: "right" },
-      { text: theme.fg("dim", "cost"),     width: costW,   align: "right" },
+      ...shown.map((c) => ({ text: theme.fg("dim", c.key), width: c.width, align: "right" as const })),
       { text: theme.fg("dim", "time"),     width: timeW,   align: "right" },
     ];
     lines.push(`  ${theme.fg("dim", cols(headerCells, gap))}`);
@@ -701,10 +715,16 @@ export class ForgeryDashboard implements Component, Focusable {
         { text: glyph,    width: glyphW },
         { text: name,     width: nameW },
         { text: activity, width: activityW },
-        { text: turns,    width: turnsW,  align: "right" },
-        { text: calls,    width: toolW,   align: "right" },
-        { text: tokens,   width: tokensW, align: "right" },
-        { text: cost,     width: costW,   align: "right" },
+        ...(
+          [
+            ["turns", turns],
+            ["calls", calls],
+            ["tokens", tokens],
+            ["cost", cost],
+          ] as Array<[OptionalKey, string]>
+        )
+          .filter(([key]) => show.has(key))
+          .map(([key, text]) => ({ text, width: widthOf(key), align: "right" as const })),
         { text: time,     width: timeW,   align: "right" },
       ];
 
