@@ -2,7 +2,7 @@
 │ [31m✗[0m [0m[1mdemo[0m[0m                                                                                                               │
 │ 1 agent (1[31m✗[0m)[90m · [0m[90m<1s[0m                                                                                                   │
 │                                                                                                                      │
-│   [90m   name               activity                                                    turns calls tokens   cost   time[0m │
-│ [32m▌[0m [31m✗[0m  [31mtester[0m             [31m[failed][0m                                                       t0     0      —      —    <1s │
+│   [90m   name               activity                                                   turns calls tokens    cost   time[0m │
+│ [32m▌[0m [31m✗[0m  [31mtester[0m             [31m[failed][0m                                                      t0     0      —       —    <1s │
 │       [31m↳ exit 1: 2 failing[0m                                                                                            │
 ╰──────────────────────── [37mtab filter · ←→ runs · ↑↓ select · ⏎ details · ? help · esc/q close[0m ─────────────────────────╯

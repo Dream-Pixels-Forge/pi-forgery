@@ -187,10 +187,11 @@ export function formatDuration(ms: number | null | undefined): string {
 
 /** Elapsed time for an agent: frozen at finishedAt when done, else now - startedAt. */
 export function agentElapsed(
-  agent: Pick<ForgeryAgentRecord, "startedAt" | "finishedAt">,
+  agent: Pick<ForgeryAgentRecord, "startedAt" | "finishedAt"> & { status?: ForgeryAgentRecord["status"] },
   now: number,
 ): number | undefined {
-  if (!agent.startedAt) return undefined;
+  // Waiting for a slot is not run time: the clock starts with the agent.
+  if (!agent.startedAt || agent.status === "queued") return undefined;
   return (agent.finishedAt ?? now) - agent.startedAt;
 }
 

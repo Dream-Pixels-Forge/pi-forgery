@@ -333,10 +333,11 @@ export class ForgeryFooter implements Component {
     // Still overflowing: keep alerts (priority 0), then add the remaining
     // segments most-important first (lowest number), skipping any that do
     // not fit. Original left/right order is preserved in the output.
+    const order = (s: { id: string }) => measured.findIndex((m) => m.id === s.id);
     const lineOf = (segsIn: typeof measured): string =>
       joinWithGap(
         [...segsIn]
-          .sort((a, b) => measured.indexOf(a) - measured.indexOf(b))
+          .sort((a, b) => order(a) - order(b))
           .filter((s) => s.rendered)
           .sort((a, b) => (a.align === b.align ? 0 : a.align === "left" ? -1 : 1))
           .map((s) => s.rendered),
@@ -347,7 +348,13 @@ export class ForgeryFooter implements Component {
       .sort((a, b) => a.priority - b.priority || measured.indexOf(a) - measured.indexOf(b));
     for (const seg of droppable) {
       const trial = [...kept, seg];
-      if (vw(lineOf(trial)) <= width) kept = trial;
+      if (vw(lineOf(trial)) <= width) {
+        kept = trial;
+      } else if (seg.id === "run" && seg.priority === 1) {
+        // A live or just-stopped run is shortened rather than dropped.
+        const room = width - (kept.length > 0 ? vw(lineOf(kept)) + vw(joinWithGap(["x", "x"])) - 2 : 0);
+        if (room >= seg.minWidth) kept = [...kept, { ...seg, rendered: fit(seg.rendered, room) }];
+      }
     }
     return [fit(lineOf(kept), width)];
   }

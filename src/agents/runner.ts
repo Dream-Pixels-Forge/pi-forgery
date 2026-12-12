@@ -66,6 +66,8 @@ export class AgentRunner {
   private state: RunnerState;
   private listeners: Set<() => void> = new Set();
   private agents: Map<string, ForgeryAgentRecord> = new Map();
+  /** Full task per agent, for retry: the record only keeps a shortened one. */
+  private tasks: Map<string, string> = new Map();
   /** Agents currently holding a concurrency slot. */
   private active = 0;
   /** Queued agents waiting for a slot, oldest first. */
@@ -121,6 +123,7 @@ export class AgentRunner {
       timeoutMs: req.timeoutMs,
     };
     this.agents.set(id, agent);
+    this.tasks.set(id, req.task);
     this.notify();
 
     if (!(await this.#acquireSlot(signal))) {
@@ -236,7 +239,7 @@ export class AgentRunner {
       return undefined;
     }
     return this.run({
-      task: agent.task,
+      task: this.tasks.get(agentId) ?? agent.task,
       cwd: agent.cwd,
       model: agent.model,
       systemPrompt: agent.systemPrompt,
@@ -295,11 +298,21 @@ export class AgentRunner {
     // A prompt starting with "-" would be parsed as a CLI flag by `pi`.
     args.push(fullPrompt.startsWith("-") ? ` ${fullPrompt}` : fullPrompt);
 
-    const child = spawn(this.piBinary, args, {
-      cwd: req.cwd ?? process.cwd(),
-      stdio: ["ignore", "pipe", "pipe"],
-      env: process.env,
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(this.piBinary, args, {
+        cwd: req.cwd ?? process.cwd(),
+        stdio: ["ignore", "pipe", "pipe"],
+        env: process.env,
+      });
+    } catch (e) {
+      // Node rejects some arguments outright, e.g. a task with a NUL character.
+      agent.status = "failed";
+      agent.error = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+      agent.finishedAt = Date.now();
+      this.notify();
+      return { id: agentId, status: "failed", text: "", error: agent.error, startedAt, finishedAt: agent.finishedAt };
+    }
     this.state.running.set(agentId, child);
 
     let stdout = "";

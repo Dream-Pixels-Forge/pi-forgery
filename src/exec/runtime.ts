@@ -168,7 +168,7 @@ export function buildHostProxy(
       const head = ref.slice(0, dot);
       if (head !== prefix) continue;
       const name = ref.slice(dot + 1);
-      target[name] = async (...args: unknown[]) => {
+      const call = async (...args: unknown[]) => {
         const spec = registry.get(ref)!;
         const raw = args.length === 1 ? args[0] : args;
         const { ok, args: vargs, error } = validateArgs(spec.schema, raw);
@@ -219,6 +219,13 @@ export function buildHostProxy(
           }
           throw e;
         }
+      };
+      target[name] = (...args) => {
+        const pending = call(...args);
+        // A program may end (e.g. on abort) before awaiting every call. The
+        // failure is already on the run, so it must not crash the host too.
+        pending.catch(() => {});
+        return pending;
       };
     }
     return target;

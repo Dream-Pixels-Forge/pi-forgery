@@ -499,7 +499,8 @@ export class ForgeryDashboard implements Component, Focusable {
           : `[${"░".repeat(cells)}]`;
       const gutter = i === this.entityIndex ? theme.fg("accent", "▌") : " ";
       const name = padEnd(fit(agent.name, nameW), nameW);
-      const time = formatDuration(agentElapsed(agent, snap.now) ?? 0).padStart(durW);
+      const elapsed = agentElapsed(agent, snap.now);
+      const time = (elapsed !== undefined ? formatDuration(elapsed) : "—").padStart(durW);
       lines.push(`${gutter} ${name} ${bar ? `${theme.fg(color, bar)} ` : ""}${theme.fg("dim", time)}`);
     });
     return lines;
@@ -633,7 +634,7 @@ export class ForgeryDashboard implements Component, Focusable {
     const timeW = 6; // "59m59s"
     const ACTIVITY_MIN = 12;
     type Opt = "turns" | "calls" | "tokens" | "cost";
-    const OPT_W: Record<Opt, number> = { turns: 5, calls: 5, tokens: 6, cost: 6 };
+    const OPT_W: Record<Opt, number> = { turns: 5, calls: 5, tokens: 6, cost: 7 };
     const optCols: Opt[] =
       width < 60 ? [] : width < 90 ? ["tokens", "cost"] : ["turns", "calls", "tokens", "cost"];
     let nameW = 18;

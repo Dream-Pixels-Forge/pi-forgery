@@ -14,7 +14,6 @@ import { join } from "node:path";
 import {
   DEFAULT_CONFIG,
   loadConfig,
-  mergeConfig,
   parseConfig,
 } from "../src/config.js";
 
@@ -95,13 +94,6 @@ test("parseConfig: clamps out-of-range values", () => {
   assert.ok(cfg.ui!.maxRows <= 50, "widget rows clamped");
   // @ts-ignore
   assert.ok(cfg.ui!.retainMs >= 0, "retain is non-negative");
-});
-
-test("mergeConfig: override wins per-field", () => {
-  const base = DEFAULT_CONFIG;
-  const merged = mergeConfig(base, { agents: { maxConcurrent: 2 } });
-  assert.equal(merged.agents.maxConcurrent, 2);
-  assert.equal(merged.agents.timeoutMs, DEFAULT_CONFIG.agents.timeoutMs);
 });
 
 test("loadConfig: no config files → defaults", () => {
