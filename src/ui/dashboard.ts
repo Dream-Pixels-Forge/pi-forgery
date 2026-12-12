@@ -491,7 +491,12 @@ export class ForgeryDashboard implements Component, Focusable {
           : agent.status === "completed"
             ? "success"
             : "muted";
-      const bar = formatTimelineBar(agent.startedAt, agent.finishedAt ?? snap.now, runStart, runEnd, cells);
+      const ran = agent.status !== "queued" && !agent.neverStarted;
+      const bar = !showBar
+        ? ""
+        : ran
+          ? formatTimelineBar(agent.startedAt, agent.finishedAt ?? snap.now, runStart, runEnd, cells)
+          : `[${"░".repeat(cells)}]`;
       const gutter = i === this.entityIndex ? theme.fg("accent", "▌") : " ";
       const name = padEnd(fit(agent.name, nameW), nameW);
       const time = formatDuration(agentElapsed(agent, snap.now) ?? 0).padStart(durW);

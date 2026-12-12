@@ -1093,6 +1093,18 @@ test("ForgeryDashboard: timeline running agent extends to the end", () => {
   assert.ok(bar!.startsWith("[░"), "running bar starts after the run start");
 });
 
+test("ForgeryDashboard: timeline shows an empty bar for agents that never started", () => {
+  const store = new ForgeryActivityStore();
+  const now = Date.now();
+  store.start("run-1", { name: "queue" });
+  store.get("run-1")!.startedAt = now - 10_000;
+  const base = { task: "t", runId: "run-1", startedAt: now - 5000, updatedAt: now };
+  store.addAgent({ ...base, id: "q", name: "waiting", status: "queued" });
+  store.addAgent({ ...base, id: "n", name: "dropped", status: "stopped", neverStarted: true, finishedAt: now });
+  const lines = timelineDash(store).render(100);
+  for (const name of ["waiting", "dropped"]) assert.match(barFor(lines, name) ?? "", /^\[░+\]$/, name);
+});
+
 test("ForgeryDashboard: timeline excludes agents from other runs", () => {
   const store = new ForgeryActivityStore();
   const now = 1_700_000_000_000;
