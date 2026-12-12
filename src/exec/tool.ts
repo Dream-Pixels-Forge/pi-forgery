@@ -164,7 +164,7 @@ export function makeRegistry(
     const destructivePatterns = [
       /\brm\s/,           // rm command
       /\bsudo\s/,         // sudo command
-      /\bgit\b.*\bpush\b.*\s(--force|-f\b|\+\S)/, // force push
+      /\bgit\s(?!\s*stash\b)[^;&|\n]*\bpush\b[^;&|\n]*\s(--force|-[a-zA-Z]*f|\+\S)/, // force push, within one command
       /\bdd\s/,           // dd command
       /\bmkfs[.\s]/,      // mkfs command
       /\bfdisk\s/,        // fdisk command

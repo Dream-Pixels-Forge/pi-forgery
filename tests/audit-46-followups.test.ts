@@ -303,13 +303,26 @@ test("the bash guardrail covers pi.exec and the documented destructive commands"
   ]) assert.match((await call("pi.exec", args)).error ?? "", /blocked by guardrails/);
   assert.ok(existsSync(victim));
   // `false &&` keeps these harmless should the guard ever miss one.
-  for (const command of ["git push --force", "git push -f origin x", "git push origin +main", "mkfs.ext4 /x", "echo x > /etc/y", "echo x >> /usr/y"])
+  for (const command of ["git push --force", "git push -f origin x", "git push -uf origin x", "git -C . push --force-with-lease", "git push origin +main", "mkfs.ext4 /x", "echo x > /etc/y", "echo x >> /usr/y"])
     assert.match((await call("pi.bash", { command: `false && ${command}` })).error ?? "", /blocked by guardrails/, command);
-  for (const command of ["echo ok 2>/dev/null", "echo ok > /dev/null", "echo git push origin my-feature"])
+  for (const command of ["echo ok 2>/dev/null", "echo ok > /dev/null", "echo git push origin my-feature", "echo git push --follow-tags", "echo git push && echo -f", "echo git commit -m 'push fix'; echo -f", "echo git stash push -f x"])
     assert.equal((await call("pi.bash", { command })).error, undefined, command);
 
   policy("confirm");
   assert.match((await call("pi.exec", { command: "rm", args: [victim] })).error ?? "", /requires confirmation/);
   assert.equal((await call("pi.exec", { command: "rm", args: [victim], confirm: true })).error, undefined);
   assert.ok(!existsSync(victim));
+});
+
+test("the full task is kept only while the agent can still be retried", async () => {
+  const binary = join(ROOT, "ok.cjs");
+  writeFileSync(binary, `#!/usr/bin/env node
+console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: "done" } }));
+`);
+  chmodSync(binary, 0o755);
+  const runner = new AgentRunner({ piBinary: binary });
+  assert.equal((await runner.run({ task: "t" })).status, "completed");
+  await runner.run({ task: "bad\0task" });
+  const tasks = (runner as unknown as { tasks: Map<string, string> }).tasks;
+  assert.deepEqual([...tasks.values()], ["bad\0task"]);
 });

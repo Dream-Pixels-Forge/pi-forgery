@@ -377,6 +377,8 @@ export class AgentRunner {
               ? undefined
               : stderr.slice(0, 400) || `exit ${code}`;
         agent.status = status;
+        // A completed agent cannot be retried, so its full task is not needed.
+        if (status === "completed") this.tasks.delete(agentId);
         agent.finishedAt = finishedAt;
         agent.text = parsed?.text ?? "";
         agent.error = resultError?.slice(0, 200);
