@@ -71,7 +71,7 @@ export class AgentRunner {
   /** Queued agents waiting for a slot, oldest first. */
   private waiting: Array<() => void> = [];
   private terminationTimers: Map<string, NodeJS.Timeout> = new Map();
-  private readonly maxConcurrent: number;
+  private maxConcurrent: number;
 
   constructor(options: { piBinary?: string; maxConcurrent?: number } = {}) {
     this.maxConcurrent = options.maxConcurrent ?? 4;
@@ -82,6 +82,13 @@ export class AgentRunner {
   /** Soft concurrency cap (exposed for the settings view). */
   get concurrency(): number {
     return this.maxConcurrent;
+  }
+
+  /** Change the cap (from config). Raising it starts waiting agents at once;
+   *  lowering it lets running agents finish first. */
+  setConcurrency(max: number): void {
+    this.maxConcurrent = Math.max(1, Math.floor(max));
+    this.#fillSlots();
   }
 
   subscribe(fn: () => void): () => void {
@@ -175,11 +182,19 @@ export class AgentRunner {
     });
   }
 
-  /** Hand the slot straight to the next waiting agent, or free it. */
   #releaseSlot(): void {
-    const next = this.waiting.shift();
-    if (next) next();
-    else this.active -= 1;
+    this.active -= 1;
+    this.#fillSlots();
+  }
+
+  /** Start waiting agents, oldest first, while there are free slots. */
+  #fillSlots(): void {
+    while (this.active < this.maxConcurrent) {
+      const next = this.waiting.shift();
+      if (!next) return;
+      this.active += 1;
+      next();
+    }
   }
 
   /** Stop a running agent. No-op if not running. */

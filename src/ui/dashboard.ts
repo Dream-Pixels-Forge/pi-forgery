@@ -34,6 +34,7 @@ import {
   formatCost,
   formatToolBreadcrumbs,
   formatDuration,
+  formatTimelineBar,
   formatTokens,
   oneLine,
   safeText,
@@ -109,6 +110,8 @@ export class ForgeryDashboard implements Component, Focusable {
   private filtering = false;
   /** Live filter text — agents whose name/task/status contain it (case-insensitive). */
   private filterText = "";
+  /** SG-28: show the agents pane as a waterfall timeline. */
+  private timelineMode = false;
   private opts: ForgeryDashboardOptions;
 
   /** Handlers for the activity-view actions declared in `KEYMAP` (keymap.ts). */
@@ -132,6 +135,7 @@ export class ForgeryDashboard implements Component, Focusable {
     bottom: (d) => d.scrollBottom(),
     relativeTime: (d) => d.toggleRelativeTime(),
     eventFilter: (d) => d.cycleEventFilter(),
+    timeline: (d) => (d.timelineMode = !d.timelineMode),
   };
 
   /** Handlers for the inspector-drawer actions. */
@@ -396,14 +400,9 @@ export class ForgeryDashboard implements Component, Focusable {
     this.entityIndex = Math.max(0, Math.min(agents.length - 1, this.entityIndex));
     const subgoals = focus.subgoals ?? [];
 
-    const agentLines = this.#renderAgentLines(
-      agents,
-      theme,
-      frame,
-      this.entityIndex,
-      snap,
-      width,
-    );
+    const agentLines = this.timelineMode
+      ? this.#renderTimeline(width, focus, agents, snap, theme)
+      : this.#renderAgentLines(agents, theme, frame, this.entityIndex, snap, width);
     const subgoalLines = this.#renderSubgoalLines(subgoals, theme, frame);
     const callLines = visibleCalls(focus.calls ?? [], runAgents.length > 0).map((c) =>
       callRow(theme, c, width - 4, snap.now, frame),
@@ -457,6 +456,48 @@ export class ForgeryDashboard implements Component, Focusable {
 
     const hint = theme.fg("muted", hintFor("activity"));
     return panel(lines, { title: "⌗ /forgery", bottom: hint, width });
+  }
+
+  /** SG-28: Gantt-style waterfall of the focused run's agents, in table order
+   *  so the selected row matches stop/retry/details. Agents without a
+   *  finishedAt extend to `snap.now`. */
+  #renderTimeline(
+    width: number,
+    focus: ForgeryRun,
+    agents: ForgeryAgentRecord[],
+    snap: ForgerySnapshot,
+    theme: Theme,
+  ): string[] {
+    const lines: string[] = [theme.fg("accent", "timeline")];
+    if (agents.length === 0) {
+      lines.push(theme.fg("dim", "  no agents to show"));
+      return lines;
+    }
+    const runStart = Math.min(focus.startedAt, ...agents.map((a) => a.startedAt));
+    const runEnd = Math.max(focus.finishedAt ?? snap.now, ...agents.map((a) => a.finishedAt ?? snap.now));
+    const durW = 6; // "59m59s"
+    const MIN_CELLS = 4;
+    // Panel inner width minus gutter, two gaps, the bar's brackets and time.
+    const room = Math.max(1, width - 4) - 2 - 2 - 2 - durW;
+    const showBar = room >= MIN_CELLS * 2;
+    // Without the bar, the name takes its brackets and gap as well.
+    const nameW = showBar ? Math.min(18, room - MIN_CELLS) : Math.max(4, room + 3);
+    const cells = showBar ? room - nameW : 0;
+    this.#buildAgentTree(agents).forEach(({ agent }, i) => {
+      const color: ThemeColor = isFailure(agent)
+        ? "error"
+        : agent.status === "running"
+          ? "accent"
+          : agent.status === "completed"
+            ? "success"
+            : "muted";
+      const bar = formatTimelineBar(agent.startedAt, agent.finishedAt ?? snap.now, runStart, runEnd, cells);
+      const gutter = i === this.entityIndex ? theme.fg("accent", "▌") : " ";
+      const name = padEnd(fit(agent.name, nameW), nameW);
+      const time = formatDuration(agentElapsed(agent, snap.now) ?? 0).padStart(durW);
+      lines.push(`${gutter} ${name} ${bar ? `${theme.fg(color, bar)} ` : ""}${theme.fg("dim", time)}`);
+    });
+    return lines;
   }
 
   /** Tab bar: every run, active highlighted with ‹ › and a status glyph. */
@@ -579,7 +620,8 @@ export class ForgeryDashboard implements Component, Focusable {
 
     // Responsive layout (goal 41 A5): below 60 columns only icon, name,
     // activity (status) and time; below 90 no turns/calls; else everything.
-    // The name then narrows until activity gets at least ACTIVITY_MIN.
+    // The name then narrows until activity gets at least ACTIVITY_MIN; when
+    // even that does not fit, activity goes so that time stays visible.
     const gap = 1;
     const gutterW = 2; // "▌ " prefix
     const glyphW = 2;
@@ -590,20 +632,22 @@ export class ForgeryDashboard implements Component, Focusable {
     const optCols: Opt[] =
       width < 60 ? [] : width < 90 ? ["tokens", "cost"] : ["turns", "calls", "tokens", "cost"];
     let nameW = 18;
-    const budget = Math.max(20, width - 4) - gutterW; // panel inner minus gutter
+    const budget = Math.max(1, width - 4) - gutterW; // panel inner minus gutter
     const activityRoom = () => {
       const fixed = glyphW + nameW + timeW + optCols.reduce((n, c) => n + OPT_W[c], 0);
       const nCols = 4 + optCols.length;
       return budget - fixed - gap * (nCols - 1);
     };
     if (activityRoom() < ACTIVITY_MIN) nameW = Math.max(8, nameW - (ACTIVITY_MIN - activityRoom()));
+    const showActivity = activityRoom() >= 4;
     const activityW = Math.max(4, activityRoom());
+    if (!showActivity) nameW = Math.max(4, budget - glyphW - timeW - gap * 2);
 
     // Header (icon column intentionally blank).
     const headerCells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
       { text: "",       width: glyphW },
       { text: "name",     width: nameW,   align: "left" },
-      { text: "activity", width: activityW },
+      ...(showActivity ? [{ text: "activity", width: activityW }] : []),
       ...optCols.map((c) => ({ text: c, width: OPT_W[c], align: "right" as const })),
       { text: "time",     width: timeW,   align: "right" },
     ];
@@ -668,7 +712,7 @@ export class ForgeryDashboard implements Component, Focusable {
       const cells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
         { text: glyph,    width: glyphW },
         { text: name,     width: nameW },
-        { text: activity, width: activityW },
+        ...(showActivity ? [{ text: activity, width: activityW }] : []),
         ...optCols.map((c) => ({ text: optText[c], width: OPT_W[c], align: "right" as const })),
         { text: muted(time), width: timeW, align: "right" },
       ];
