@@ -387,41 +387,28 @@ export interface LoadConfigOptions {
  */
 export function loadConfig(cwd: string, options: LoadConfigOptions = {}): ForgeryConfig {
   const home = options.home ?? homedir();
-  // Debug: log the home and paths
-  console.log(`[LOAD CONFIG DEBUG] home: ${home}`);
-  console.log(`[LOAD CONFIG DEBUG] cwd: ${cwd}`);
   const paths = [
     join(home, ".pi", "agent", "forgery.json"),
     join(cwd, ".pi", "forgery.json"),
   ];
-  console.log(`[LOAD CONFIG DEBUG] paths: ${JSON.stringify(paths)}`);
 
   let cfg = DEFAULT_CONFIG;
   for (const path of paths) {
     let raw: string;
     try {
-      if (!existsSync(path)) {
-        console.log(`[LOAD CONFIG DEBUG] File does not exist: ${path}`);
-        continue;
-      }
+      if (!existsSync(path)) continue;
       raw = readFileSync(path, "utf8");
-      console.log(`[LOAD CONFIG DEBUG] Read raw from ${path}: ${raw}`);
-    } catch (e) {
-      console.log(`[LOAD CONFIG DEBUG] Error reading ${path}: ${e}`);
+    } catch {
       continue;
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
-      console.log(`[LOAD CONFIG DEBUG] Parsed JSON from ${path}: ${JSON.stringify(parsed)}`);
     } catch {
-      console.log(`[LOAD CONFIG DEBUG] Invalid JSON in ${path}: ${raw}`);
       continue; // malformed file: keep what we had
     }
     const parsedConfig = parseConfig(parsed);
-    console.log(`[LOAD CONFIG] Loading config from ${path}:`, parsedConfig);
     cfg = mergeConfig(cfg, parsedConfig);
-    console.log(`[LOAD CONFIG] After merging ${path}:`, cfg);
   }
   return cfg;
 }

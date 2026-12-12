@@ -247,7 +247,7 @@ export const SCENARIOS: string[] = [
   "parallel-calls",
 ];
 
-export const WIDTHS: number[] = [40, 80, 120];
+export const WIDTHS: number[] = [40, 60, 80, 120];
 
 /** Render a surface for a scenario at a width. */
 export function renderSurface(

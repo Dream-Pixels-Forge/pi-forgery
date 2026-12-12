@@ -132,7 +132,6 @@ export class DevLoopRunner {
     // Main loop with iterations for refinement
     for (let iteration = 1; iteration <= maxLoopIterations; iteration++) {
       iterations = iteration;
-      console.log(`[DevLoop] Iteration ${iteration}/${maxLoopIterations}`);
 
       let iterationPhases: DevLoopPhaseResult[] = [];
       let iterationFailed = false;
@@ -206,8 +205,6 @@ export class DevLoopRunner {
         if (!phasePassed && ["coder", "reviewer"].includes(phase)) {
           iterationFailed = true;
         }
-
-        console.log(`[DevLoop] ${phase}: ${phasePassed ? "PASSED" : "FAILED"} (attempt ${attempt}, ${durationMs}ms)`);
       }
 
       // Run review phase separately (it reviews the code output)
@@ -230,7 +227,6 @@ export class DevLoopRunner {
         const learningResult = await this.#runLearningPhase(task, artifacts, allPhases, iteration);
         artifacts.learning = learningResult.result;
         accumulatedContext += `\n\n=== LEARNING (iter ${iteration}) ===\n${learningResult.result.text}`;
-        console.log(`[DevLoop] Learning: ${learningResult.passed ? "PASSED" : "FAILED"}`);
       }
 
       // Check if we should continue iterating
@@ -239,12 +235,7 @@ export class DevLoopRunner {
       ));
       
       if (overallQuality >= qualityThreshold && !iterationFailed) {
-        console.log(`[DevLoop] Quality threshold met (${overallQuality.toFixed(2)} >= ${qualityThreshold}). Stopping.`);
         break;
-      }
-
-      if (iteration === maxLoopIterations) {
-        console.log(`[DevLoop] Max iterations reached.`);
       }
     }
 

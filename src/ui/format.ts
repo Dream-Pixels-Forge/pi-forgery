@@ -229,13 +229,16 @@ export function effortMeter(effort: string | null | undefined): string {
   }
 }
 
-/** Shorten a model id: strip date suffix, replace hyphens with spaces. */
-export function shortModel(modelId: string): string {
-  let name = modelId.includes("/") ? modelId.split("/").pop() ?? modelId : modelId;
-  name = name.replace(/(?:-)?\d{8}$/, ""); // drop vendor date suffix
-  // Single-digit version parts are a dotted version: "opus-5-5" → "opus 5.5".
-  name = name.replace(/(?<![\w.])(\d)-(?=\d(?![\w.]))/g, "$1.");
-  return name.replace(/-/g, " ");
+/** Display name for a model id: known Claude ids become "Opus 5.5"; any other
+ *  id is returned unchanged, never guessed at (goal 41 B3). */
+export function formatModel(modelId: string): string {
+  const id = modelId.replace(/^anthropic\//, "").replace(/-\d{8}$/, "");
+  const m =
+    /^claude-(?<family>[a-z]+)-(?<major>\d+)(?:-(?<minor>\d{1,2}))?$/.exec(id) ??
+    /^claude-(?<major>\d+)(?:-(?<minor>\d{1,2}))?-(?<family>[a-z]+)$/.exec(id);
+  if (!m?.groups) return modelId;
+  const { family, major, minor } = m.groups;
+  return `${family[0].toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}`;
 }
 
 /** Render one agent as aligned columns: glyph · name · activity · calls · tokens · time.
@@ -316,7 +319,8 @@ export function agentUsageCells(agent: {
   const hasTokens = u?.input !== undefined || u?.output !== undefined;
   return {
     tokens: hasTokens ? formatTokens((u?.input ?? 0) + (u?.output ?? 0)) : pending,
-    cost: u?.cost !== undefined ? formatCost(u.cost) : pending,
+    // A known cost of zero is a value, not "unavailable".
+    cost: u?.cost === undefined ? pending : u.cost === 0 ? "$0.00" : formatCost(u.cost),
   };
 }
 
@@ -382,6 +386,10 @@ export function agentRowCols(
   const toolCallStr = String(agent.toolCalls ?? 0);
   const { tokens } = agentUsageCells(agent);
 
+  // Completed rows are muted cell by cell: one colour around the whole row
+  // would be cancelled by the first inner reset (goal 41 A3).
+  const muted = (t: string) => (agent.status === "completed" ? theme.fg("muted", t) : t);
+
   const glyphW = 2;
   // Name column: up to 20 visible chars (depth eats into this via indent)
   const nameW = Math.min(20, Math.max(4, vw(rawName)));
@@ -399,13 +407,13 @@ export function agentRowCols(
   ): string | null => {
     const cells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
       { text: glyph, width: glyphW },
-      { text: rawName, width: nameW },
+      { text: muted(rawName), width: nameW },
       { text: activityText, width: 1 }, // flex — fills remaining space
     ];
-    if (keepToolCalls) cells.push({ text: toolCallStr, width: toolW, align: "right" });
-    if (keepCalls) cells.push({ text: calls, width: callsW, align: "right" });
-    if (keepTokens) cells.push({ text: tokens, width: tokensW, align: "right" });
-    if (keepTime) cells.push({ text: time, width: timeW, align: "right" });
+    if (keepToolCalls) cells.push({ text: muted(toolCallStr), width: toolW, align: "right" });
+    if (keepCalls) cells.push({ text: muted(calls), width: callsW, align: "right" });
+    if (keepTokens) cells.push({ text: muted(tokens), width: tokensW, align: "right" });
+    if (keepTime) cells.push({ text: muted(time), width: timeW, align: "right" });
     const fixedWidth =
       cells.reduce((s, c) => s + c.width, 0) + gap * Math.max(0, cells.length - 1);
     // The row is prefixed with "<gutter> " (2 cols), so budget = width - 2.
@@ -422,16 +430,10 @@ export function agentRowCols(
     tryCols(true,  false, false, true)  ??
     tryCols(true,  false, false, false) ??
     tryCols(false, false, false, false) ??
-    cols([{ text: glyph, width: glyphW }, { text: rawName, width: nameW }], gap);
+    cols([{ text: glyph, width: glyphW }, { text: muted(rawName), width: nameW }], gap);
 
   const content = fit(row, width - 2);
-  const out = `${gutter} ${content}`;
-
-  // Dim completed rows; keep failed/stopped rows in default colour for readability.
-  if (agent.status === "completed") {
-    return theme.fg("muted", out);
-  }
-  return out;
+  return `${gutter} ${content}`;
 }
 
 /** Strip control characters and collapse whitespace for safe terminal display. */
@@ -562,7 +564,7 @@ export function callRow(
   const elapsed = (call.finishedAt ?? now) - call.startedAt;
   const time = formatDuration(Math.max(0, elapsed));
   const budget = Math.max(0, width - 2);
-  const timeW = 5;
+  const timeW = 6; // "59m59s"
   const labelW = Math.min(Math.max(8, vw(label)), Math.max(8, Math.floor(budget * 0.4)));
   const detailW = Math.max(0, budget - 2 - labelW - timeW - 3);
   const cells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
@@ -623,24 +625,24 @@ const STOP_REASONS = new Set(["aborted", "timeout", "budget exceeded", "cancelle
 export interface RunStopState {
   /** Why it stopped: "aborted" | "timeout" | "budget exceeded" | "cancelled". */
   reason: string;
-  /** Agents of the run still marked running (their processes are exiting). */
+  /** Agents of the run whose process has not exited yet. */
   exiting: number;
-  /** Agents of the run that ended as "stopped". */
+  /** Agents of the run whose process was stopped (never-started ones excluded). */
   killed: number;
 }
 
 /** Stop state for a finished run, or undefined when it was not aborted. */
 export function runStopState(
   run: { id: string; status: string; error?: string },
-  agents: ReadonlyArray<{ runId?: string; status: string }>,
+  agents: ReadonlyArray<{ runId?: string; status: string; exiting?: boolean; neverStarted?: boolean }>,
 ): RunStopState | undefined {
   if (run.status === "running" || run.status === "completed") return undefined;
   if (!run.error || !STOP_REASONS.has(run.error)) return undefined;
   const own = agents.filter((a) => a.runId === run.id);
   return {
     reason: run.error,
-    exiting: own.filter((a) => a.status === "running").length,
-    killed: own.filter((a) => a.status === "stopped").length,
+    exiting: own.filter((a) => a.status === "running" || a.exiting).length,
+    killed: own.filter((a) => a.status === "stopped" && !a.neverStarted).length,
   };
 }
 
@@ -651,6 +653,26 @@ export function formatStopState(stop: RunStopState): string {
   return `stopped: ${stop.reason}${stop.killed > 0 ? ` · ${n(stop.killed)} killed` : ""}`;
 }
 
+/** Tokens and cost of one run: the single source for footer, widget and
+ *  dashboard (goal 41 B2). Run metrics win, then call metrics, then agent
+ *  usage, so nothing is counted twice. Zero is reported as undefined. */
+export function runUsage(
+  run: ForgerySnapshot["runs"][number],
+  agents: ReadonlyArray<ForgeryAgentRecord>,
+): { tokens?: number; cost?: number } {
+  const own = agents.filter((a) => a.runId === run.id);
+  const sum = <T>(xs: readonly T[], f: (x: T) => number | undefined) => xs.reduce((n, x) => n + (f(x) ?? 0), 0);
+  return {
+    tokens:
+      run.metrics?.tokens ||
+      sum(run.calls, (c) => c.metrics?.tokens) ||
+      sum(own, (a) => (a.usage?.input ?? 0) + (a.usage?.output ?? 0)) ||
+      undefined,
+    cost:
+      run.metrics?.cost || sum(run.calls, (c) => c.metrics?.cost) || sum(own, (a) => a.usage?.cost) || undefined,
+  };
+}
+
 /** Build a status summary purely from the activity snapshot and clock. */
 export function summarizeStatus(
   snap: ForgerySnapshot,
@@ -659,22 +681,8 @@ export function summarizeStatus(
   const active = snap.runs.find((r) => r.status === "running");
   const target = active ?? snap.runs[0];
   if (target) {
-    const callTotals = target.calls.reduce<{ tokens?: number; cost?: number }>((totals, call) => {
-      if (call.metrics?.tokens !== undefined) {
-        totals.tokens = (totals.tokens ?? 0) + call.metrics.tokens;
-      }
-      if (call.metrics?.cost !== undefined) {
-        totals.cost = (totals.cost ?? 0) + call.metrics.cost;
-      }
-      return totals;
-    }, {});
-    const runTokens = target.metrics?.tokens;
-    const runCost = target.metrics?.cost;
-    // Agent usage only counts when calls carry no metrics (avoid double counting).
     const runAgents = snap.agents.filter((a) => a.runId === target.id);
-    const agentTokens = runAgents.reduce((n, a) => n + (a.usage?.input ?? 0) + (a.usage?.output ?? 0), 0);
-    const agentCost = runAgents.reduce((n, a) => n + (a.usage?.cost ?? 0), 0);
-    const nonZero = (n: number | undefined) => (n ? n : undefined);
+    const usage = runUsage(target, snap.agents);
     const stop = active ? undefined : runStopState(target, snap.agents);
     return {
       active: active !== undefined,
@@ -683,8 +691,8 @@ export function summarizeStatus(
       label: target.name,
       calls: target.calls.length,
       agents: runAgents.length,
-      tokens: nonZero(runTokens) ?? nonZero(callTotals.tokens) ?? nonZero(agentTokens),
-      cost: nonZero(runCost) ?? nonZero(callTotals.cost) ?? nonZero(agentCost),
+      tokens: usage.tokens,
+      cost: usage.cost,
       elapsed: active
         ? target.startedAt !== undefined ? clock() - target.startedAt : undefined
         : target.finishedAt !== undefined ? target.finishedAt - target.startedAt : undefined,
@@ -767,7 +775,7 @@ export function box(lines: string[], title?: string): string[] {
   let top: string;
   if (title) {
     const titleLen = vw(title);
-    const innerWidth = width - 4; // space between borders
+    const innerWidth = width - 2; // space between corners
     const available = innerWidth - titleLen - 2; // 2 for spaces around title
     const left = Math.max(0, Math.floor(available / 2));
     const right = Math.max(0, available - left);
@@ -811,7 +819,8 @@ export function panel(
   const top = opts.title
     ? borderedTitle(PANEL.tl, PANEL.tr, fit(opts.title, Math.max(0, inner - 2)), width)
     : PANEL.tl + PANEL.h.repeat(width - 2) + PANEL.tr;
-  const body = lines.map((l) => PANEL.v + " " + padEnd(fit(l, inner), inner) + " " + PANEL.v);
+  // Host text may contain line breaks or tabs, which would break the frame.
+  const body = lines.map((l) => l.replace(/[\r\n\t]+/g, " ")).map((l) => PANEL.v + " " + padEnd(fit(l, inner), inner) + " " + PANEL.v);
   const btm = opts.bottom
     ? borderedTitle(PANEL.bl, PANEL.br, fit(opts.bottom, Math.max(0, inner - 2)), width)
     : PANEL.bl + PANEL.h.repeat(width - 2) + PANEL.br;

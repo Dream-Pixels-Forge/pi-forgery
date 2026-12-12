@@ -29,7 +29,7 @@ import {
   progressBar,
   safeText,
   shortenCwd,
-  shortModel,
+  formatModel,
   statusGlyph,
   summarizeStatus,
   truncate,
@@ -106,22 +106,22 @@ test("effortMeter: 3-dot meter for known effort, empty for unknown", () => {
   assert.equal(effortMeter("weird"), "");
 });
 
-test("shortModel: strips date suffix, joins version digits with dots", () => {
+test("formatModel: known Claude ids get a display name, others stay unchanged", () => {
   const cases: Array<[string, string]> = [
-    ["anthropic/claude-opus-5-5-20261001", "claude opus 5.5"],
-    ["anthropic/claude-sonnet-4-5-20261001", "claude sonnet 4.5"],
-    ["openai/gpt-5", "gpt 5"],
-    ["openai/gpt-5-mini-20261001", "gpt 5 mini"],
-    ["google/gemini-3-pro", "gemini 3 pro"],
-    ["gemini-2-0-flash", "gemini 2.0 flash"],
-    ["minimax/minimax-m3.1-flash", "minimax m3.1 flash"],
-    ["claude-3-7-sonnet-20261001", "claude 3.7 sonnet"],
-    ["gpt-4o", "gpt 4o"],
-    ["unknown-model-xyz", "unknown model xyz"],
-    ["qwen-72-instruct", "qwen 72 instruct"],
+    ["anthropic/claude-opus-5-5-20261001", "Opus 5.5"],
+    ["anthropic/claude-sonnet-4-5-20261001", "Sonnet 4.5"],
+    ["openai/gpt-5", "openai/gpt-5"],
+    ["openai/gpt-5-mini-20261001", "openai/gpt-5-mini-20261001"],
+    ["google/gemini-3-pro", "google/gemini-3-pro"],
+    ["gemini-2-0-flash", "gemini-2-0-flash"],
+    ["minimax/minimax-m3.1-flash", "minimax/minimax-m3.1-flash"],
+    ["claude-3-7-sonnet-20261001", "Sonnet 3.7"],
+    ["gpt-4o", "gpt-4o"],
+    ["unknown-model-xyz", "unknown-model-xyz"],
+    ["qwen-72-instruct", "qwen-72-instruct"],
   ];
   for (const [input, expected] of cases) {
-    assert.equal(shortModel(input), expected, `shortModel(${input})`);
+    assert.equal(formatModel(input), expected, `formatModel(${input})`);
   }
 });
 

@@ -564,15 +564,8 @@ export function makeRegistry(
       if (agent) activity.addAgent(agent);
       const ok = result.status === "completed";
 
-      // Update activity with metrics
-      if (result.usage) {
-        const run = activity.get(hctx.runId);
-        if (run) {
-          if (!run.metrics) run.metrics = { toolCalls: 0, tokens: 0, cost: 0 };
-          run.metrics.toolCalls += 1;
-          run.metrics.tokens += result.usage.output ?? 0;
-        }
-      }
+      // Usage is already on the run: the enhanced runner records it through
+      // the cost manager. Adding it here would count tokens twice.
 
       return {
         value: {
@@ -1487,7 +1480,8 @@ export function createForgeryExecTool(
       // Build a merged signal that aborts on host abort OR deadline.
       // Reasons are recorded on the run so the UI can say why it stopped.
       const hostAbort = () => controlled.abort("aborted");
-      signal?.addEventListener("abort", hostAbort, { once: true });
+      if (signal?.aborted) hostAbort();
+      else signal?.addEventListener("abort", hostAbort, { once: true });
       let timer: NodeJS.Timeout | undefined;
       if (params.timeoutMs) {
         timer = setTimeout(() => controlled.abort("timeout"), params.timeoutMs);

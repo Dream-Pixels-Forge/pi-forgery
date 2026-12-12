@@ -31,7 +31,7 @@ import {
   renderStatus,
   runStopState,
   shortenCwd,
-  shortModel,
+  formatModel,
   statusGlyph,
   summarizeStatus,
   vw,
@@ -155,7 +155,7 @@ export class ForgeryFooter implements Component {
       render: () => {
         if (!model) return theme.fg("dim", "no-model");
         const meter = effortMeter(effort);
-        const text = meter ? `${shortModel(model)} ${meter}` : shortModel(model);
+        const text = meter ? `${formatModel(model)} ${meter}` : formatModel(model);
         return theme.fg("accent", text);
       },
     });
@@ -195,7 +195,7 @@ export class ForgeryFooter implements Component {
         const clamped = Math.max(0, Math.min(100, pct));
         const color =
           clamped >= CTX_ERROR_PCT ? "error" : clamped >= CTX_WARN_PCT ? "warning" : "muted";
-        const bar = this.#gauge(clamped, theme, 6);
+        const bar = this.#gauge(clamped, 6);
         let extra = `ctx ${bar}`;
         if (tokens !== null && tokensMax !== null) {
           extra += ` ${formatTokens(tokens)}/${formatTokens(tokensMax)}`;
@@ -292,10 +292,8 @@ export class ForgeryFooter implements Component {
           : summary.stop
             ? ` ${formatStopState(summary.stop)}`
             : ` ${target.status}`;
-        return theme.fg(
-          "text",
-          `${glyph} ${theme.bold(target.name)}${metrics ? ` · ${metrics}` : ""}${statusText}`,
-        );
+        // The glyph has its own colour, so colour the rest separately.
+        return `${glyph} ${theme.fg("text", `${theme.bold(target.name)}${metrics ? ` · ${metrics}` : ""}${statusText}`)}`;
       },
     });
 
@@ -355,13 +353,11 @@ export class ForgeryFooter implements Component {
   }
 
   /** Compact progress bar with thresholds: `ctx ▰▰▰▱ 72%`. */
-  #gauge(pct: number, theme: Theme, cells = 6): string {
+  #gauge(pct: number, cells = 6): string {
     const clamped = Math.max(0, Math.min(100, pct));
     const filled = Math.round((clamped / 100) * cells);
     const empty = cells - filled;
-    const color =
-      clamped >= CTX_ERROR_PCT ? "error" : clamped >= CTX_WARN_PCT ? "warning" : "muted";
-    return theme.fg(color, `[${"█".repeat(filled)}${"░".repeat(empty)}] ${formatPercent(clamped)}`);
+    return `[${"█".repeat(filled)}${"░".repeat(empty)}] ${formatPercent(clamped)}`;
   }
 
   /** Read live context usage, degrading on invalid context. */

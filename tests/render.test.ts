@@ -49,7 +49,7 @@ test("ForgeryFooter: renders idle when no runs", () => {
   assert.equal(lines.length, 1);
   assert.match(lines[0], /main/);
   assert.match(cleanWidth(lines[0]), /ctx \[███░░░\] 42%/);
-  assert.match(cleanWidth(lines[0]), /minimax m3\.1 flash ●●○/); // shortModel + effort meter
+  assert.match(cleanWidth(lines[0]), /minimax\/minimax-m3\.1-flash ●●○/); // formatModel + effort meter
   assert.match(cleanWidth(lines[0]), /21\.3k\/32k/);
 });
 
@@ -279,51 +279,20 @@ test("ForgeryFooter: colors context bar warning at 50% and error at 85%+", () =>
   assert.match(cleanWidth(line30), /\[██░░░░\] 30%/);
 });
 
-test("ForgeryFooter: hides model name while CI is pending", () => {
+test("ForgeryFooter: model and effort stay visible while CI is pending and after", () => {
   const store = new ForgeryActivityStore();
-  const ctx: ForgeryFooterContext = {
-    gitBranch: () => null,
-    contextUsage: () => null,
-    modelId: () => "minimax/minimax-m3.1-flash",
-    effort: () => "medium",
-    ciStatus: () => "pending",
-  };
-  const footer = new ForgeryFooter(() => stubTheme(), () => store.snapshot(), ctx);
-  const line = footer.render(200)[0];
-  // CI pending hides the model segment entirely.
-  assert.ok(!line.includes("m3.1-flash"), "model should be hidden during CI pending");
-  assert.ok(!line.includes("med"), "effort should be hidden during CI pending");
-  // CI status itself is still shown.
-  assert.match(line, /CI/);
-});
-
-test("ForgeryFooter: restores model name with reveal animation after CI settles", () => {
-  const store = new ForgeryActivityStore();
-  let now = 1000;
-  const clock = () => now;
-  const ctx: ForgeryFooterContext = {
-    gitBranch: () => null,
-    contextUsage: () => null,
-    modelId: () => "minimax/minimax-m3.1-flash",
-    effort: () => "medium",
-    ciStatus: () => "pending",
-  };
-  const footer = new ForgeryFooter(() => stubTheme(), () => store.snapshot(), ctx, true, clock);
-
-  // While CI is pending, model is hidden.
-  assert.ok(!footer.render(200)[0].includes("m3.1-flash"), "model hidden during CI pending");
-
-  // CI leaves pending → restore animation begins at the current clock time.
-  ctx.ciStatus = () => "green";
-  now = 2000;
-  // Right after CI settles the model is still hidden (progress is 0).
-  assert.ok(!footer.render(200)[0].includes("m3.1-flash"), "model hidden right after CI settles");
-
-  // Advance past the 3 s restore window → model name fully restored.
-  now = 6000;
-  const line = footer.render(200)[0];
-  assert.match(line, /m3\.1 flash/);
-  assert.match(line, /●●○/);
+  for (const status of ["pending", "passing"]) {
+    const ctx: ForgeryFooterContext = {
+      gitBranch: () => null,
+      contextUsage: () => null,
+      modelId: () => "minimax/minimax-m3.1-flash",
+      effort: () => "medium",
+      ciStatus: () => status,
+    };
+    const line = new ForgeryFooter(() => stubTheme(), () => store.snapshot(), ctx).render(200)[0];
+    assert.match(line, /minimax-m3\.1-flash ●●○/, status);
+    assert.match(line, /CI/, status);
+  }
 });
 
 // ── SG-07: widget row budget & change detection ─────────────────────────
@@ -786,7 +755,7 @@ test("ForgeryFooter: two-line layout when segments overflow (SG-10)", () => {
   const lines = footer.render(40);
   assert.equal(lines.length, 2, "auto switches to two lines when overflowing");
   // Line 1 = session (model + branch), line 2 = activity (ctx + run).
-  assert.match(lines[0], /opus 5\.5/);
+  assert.match(lines[0], /Opus 5\.5/);
   assert.match(lines[0], /main/);
   assert.match(lines[1], /ctx/);
 });
@@ -849,7 +818,7 @@ test("ForgeryWidget: visible by default; setVisible(false) renders nothing", () 
 test("ForgeryWidget: update marks dirty only when content changed", () => {
   const store = new ForgeryActivityStore();
   store.start("run-1", { name: "demo" });
-  const widget = new ForgeryWidget(() => stubTheme(), () => store.snapshot(), 8);
+  const widget = new ForgeryWidget(() => stubTheme(), () => store.snapshot(), 8, undefined, undefined, true, () => 0);
   widget.render(120); // prime
   assert.equal(widget.dirty, false, "clean after render");
 
@@ -873,7 +842,7 @@ test("ForgeryWidget: update marks dirty only when content changed", () => {
 test("ForgeryWidget: render returns cached lines when not dirty", () => {
   const store = new ForgeryActivityStore();
   store.start("run-1", { name: "demo" });
-  const widget = new ForgeryWidget(() => stubTheme(), () => store.snapshot(), 8);
+  const widget = new ForgeryWidget(() => stubTheme(), () => store.snapshot(), 8, undefined, undefined, true, () => 0);
   const first = widget.render(120);
   const second = widget.render(120);
   assert.equal(first, second, "same reference when not dirty");

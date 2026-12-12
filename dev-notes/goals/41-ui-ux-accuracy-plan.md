@@ -1,6 +1,6 @@
 # Goal 41 — UI/UX accuracy & display plan
 
-Status: IMPLEMENTED on `integration/goal-41` (PRs #29–#41) — all A, B and C items done; awaiting goal-met audit. Evidence: golden renders in `tests/fixtures/ui/`.
+Status: IMPLEMENTED on `integration/goal-41` (PRs #29–#41) — first goal-met audit (2026-12-12, f87d04e): NOT-MET. Findings fixed on `fix/goal-41-audit-findings` (`tests/goal41-audit-fixes.test.ts`); awaiting re-audit and the manual check. Evidence: golden renders in `tests/fixtures/ui/`.
 Rule for every item: write/update the golden or unit test first (RED), then fix.
 
 ## A. Display defects (visible today in goldens)

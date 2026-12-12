@@ -52,17 +52,16 @@ test("C5 every binding has a handler: dispatching its keys never throws", () => 
   }
 });
 
-test("C5 help overlay lists every dashboard binding, and only those", () => {
+test("C5 help overlay lists every binding, and only those", () => {
   const dash = dashboard();
   dash.handleInput("?");
   const help = dash.render(120).map(stripTheme).join("\n");
-  const dashboardBindings = KEYMAP.filter((b) => b.view !== "widget");
-  for (const b of dashboardBindings) {
+  for (const b of KEYMAP) {
     assert.ok(help.includes(b.label), `help lists "${b.label}"`);
     assert.ok(help.includes(formatKeys(b.keys)), `help lists keys ${formatKeys(b.keys)}`);
   }
   const rows = help.split("\n").filter((l) => /^│ {3}\S/.test(l));
-  assert.equal(rows.length, dashboardBindings.length, "one help row per binding");
+  assert.equal(rows.length, KEYMAP.length, "one help row per binding");
 });
 
 test("C5 bottom hints are generated from the keymap", () => {
@@ -115,7 +114,7 @@ for (const surface of ["dashboard", "widget", "footer"] as const) {
       assert.equal(vw(l), surface === "footer" ? vw(l) : 80);
     }
     const content = lines.join("\n") + "\n";
-    if (UPDATE || golden(surface, "five-mixed-agents-nocolor", 80) === undefined) {
+    if (UPDATE) {
       golden(surface, "five-mixed-agents-nocolor", 80, content);
     }
     assert.equal(content, golden(surface, "five-mixed-agents-nocolor", 80));

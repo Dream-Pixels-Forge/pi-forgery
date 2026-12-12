@@ -2,6 +2,6 @@
 │ [32m⠋[0m [0m[1mdemo[0m[0m                                                                       │
 │ 1 agent (1[32m⠋[0m)[90m · [0m[90m<1s[0m                                                           │
 │                                                                              │
-│   [90m   name               activity             turns calls tokens   cost  time[0m │
-│ [32m▌[0m [32m⠋[0m  [0m[1mplanner[0m[0m            [90mreading src/auth/se…[0m    t0     0      …      …   <1s │
+│   [90m   name               activity                        tokens   cost   time[0m │
+│ [32m▌[0m [32m⠋[0m  [0m[1mplanner[0m[0m            [90mreading src/auth/session/token…[0m      …      …    <1s │
 ╰──── [37mtab filter · ←→ runs · ↑↓ select · ⏎ details · ? help · esc/q close[0m ─────╯
