@@ -49,6 +49,16 @@ interface RunnerState {
 /**
  * One-shot agent runner. Bounded concurrency via a simple semaphore.
  */
+/** Upper bound on buffered agent stdout. The final assistant message is at
+ *  the end of the JSONL stream, so we keep the tail. */
+export const MAX_STDOUT_CHARS = 8 * 1024 * 1024;
+
+/** Append `chunk` to `buf`, dropping the oldest characters past `max`. */
+export function appendCapped(buf: string, chunk: string, max: number): string {
+  const next = buf + chunk;
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+
 export class AgentRunner {
   /** The `pi` binary to spawn for one-shot agents. */
   readonly piBinary: string;
@@ -56,9 +66,14 @@ export class AgentRunner {
   private state: RunnerState;
   private listeners: Set<() => void> = new Set();
   private agents: Map<string, ForgeryAgentRecord> = new Map();
-  private queue: Promise<void> = Promise.resolve();
+  /** Full task per agent, for retry: the record only keeps a shortened one. */
+  private tasks: Map<string, string> = new Map();
+  /** Agents currently holding a concurrency slot. */
+  private active = 0;
+  /** Queued agents waiting for a slot, oldest first. */
+  private waiting: Array<() => void> = [];
   private terminationTimers: Map<string, NodeJS.Timeout> = new Map();
-  private readonly maxConcurrent: number;
+  private maxConcurrent: number;
 
   constructor(options: { piBinary?: string; maxConcurrent?: number } = {}) {
     this.maxConcurrent = options.maxConcurrent ?? 4;
@@ -69,6 +84,13 @@ export class AgentRunner {
   /** Soft concurrency cap (exposed for the settings view). */
   get concurrency(): number {
     return this.maxConcurrent;
+  }
+
+  /** Change the cap (from config). Raising it starts waiting agents at once;
+   *  lowering it lets running agents finish first. */
+  setConcurrency(max: number): void {
+    this.maxConcurrent = Math.max(1, Math.floor(max));
+    this.#fillSlots();
   }
 
   subscribe(fn: () => void): () => void {
@@ -85,14 +107,14 @@ export class AgentRunner {
   /** Run a one-shot agent. Awaits completion (or timeout). */
   async run(req: AgentRunRequest, signal?: AbortSignal): Promise<AgentRunResult> {
     const id = randomUUID();
-    const startedAt = Date.now();
+    const queuedAt = Date.now();
     const agent: ForgeryAgentRecord = {
       id,
       name: req.name ?? "agent",
       task: req.task.slice(0, 200),
       status: "queued",
-      startedAt,
-      updatedAt: startedAt,
+      startedAt: queuedAt,
+      updatedAt: queuedAt,
       parentId: req.parentId,
       runId: req.runId,
       cwd: req.cwd,
@@ -101,27 +123,23 @@ export class AgentRunner {
       timeoutMs: req.timeoutMs,
     };
     this.agents.set(id, agent);
+    this.tasks.set(id, req.task);
     this.notify();
 
-    // Serialize with bounded concurrency.
-    const prior = this.queue;
-    const slot = prior.then(async () => {
-      if (signal?.aborted) {
-        agent.status = "stopped";
-        agent.error = "aborted";
-        agent.finishedAt = Date.now();
-        this.notify();
-        return {
-          id,
-          status: "stopped" as const,
-          text: "",
-          error: agent.error,
-          startedAt,
-          finishedAt: agent.finishedAt,
-        };
-      }
+    if (!(await this.#acquireSlot(signal))) {
+      agent.status = "stopped";
+      agent.error = "aborted";
+      agent.neverStarted = true;
+      agent.finishedAt = Date.now();
+      this.notify();
+      return { id, status: "stopped", text: "", error: agent.error, startedAt: queuedAt, finishedAt: agent.finishedAt };
+    }
+    try {
+      // Elapsed time counts from here, not from when the agent was queued.
+      const startedAt = Date.now();
+      agent.startedAt = startedAt;
       agent.status = "running";
-      agent.updatedAt = Date.now();
+      agent.updatedAt = startedAt;
       this.notify();
 
       // Resolve the pi binary. If it's missing, report unavailable.
@@ -140,15 +158,46 @@ export class AgentRunner {
         };
       }
 
-      return this.#spawn(id, req, agent, startedAt, signal);
-    });
-    this.queue = slot.then(
-      () => undefined,
-      () => undefined,
-    );
+      return await this.#spawn(id, req, agent, startedAt, signal);
+    } finally {
+      this.#releaseSlot();
+    }
+  }
 
-    const result = await slot;
-    return result as AgentRunResult;
+  /** Wait for a concurrency slot (FIFO). False when aborted while waiting. */
+  async #acquireSlot(signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return false;
+    if (this.active < this.maxConcurrent) {
+      this.active += 1;
+      return true;
+    }
+    return new Promise<boolean>((resolve) => {
+      const onAbort = () => {
+        this.waiting = this.waiting.filter((w) => w !== grant);
+        resolve(false);
+      };
+      const grant = () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(true);
+      };
+      this.waiting.push(grant);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
+  #releaseSlot(): void {
+    this.active -= 1;
+    this.#fillSlots();
+  }
+
+  /** Start waiting agents, oldest first, while there are free slots. */
+  #fillSlots(): void {
+    while (this.active < this.maxConcurrent) {
+      const next = this.waiting.shift();
+      if (!next) return;
+      this.active += 1;
+      next();
+    }
   }
 
   /** Stop a running agent. No-op if not running. */
@@ -160,6 +209,7 @@ export class AgentRunner {
         agent.status = "stopped";
         agent.error = "stopped by request";
         agent.finishedAt = Date.now();
+        agent.exiting = true;
         this.notify();
       }
       this.#terminate(agentId, child);
@@ -189,7 +239,7 @@ export class AgentRunner {
       return undefined;
     }
     return this.run({
-      task: agent.task,
+      task: this.tasks.get(agentId) ?? agent.task,
       cwd: agent.cwd,
       model: agent.model,
       systemPrompt: agent.systemPrompt,
@@ -245,19 +295,30 @@ export class AgentRunner {
     const args = ["--mode", "json"];
     if (req.model) args.push("--model", req.model);
     const fullPrompt = req.systemPrompt ? `${req.systemPrompt}\n\n${req.task}` : req.task;
-    args.push(fullPrompt);
+    // A prompt starting with "-" would be parsed as a CLI flag by `pi`.
+    args.push(fullPrompt.startsWith("-") ? ` ${fullPrompt}` : fullPrompt);
 
-    const child = spawn(this.piBinary, args, {
-      cwd: req.cwd ?? process.cwd(),
-      stdio: ["ignore", "pipe", "pipe"],
-      env: process.env,
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(this.piBinary, args, {
+        cwd: req.cwd ?? process.cwd(),
+        stdio: ["ignore", "pipe", "pipe"],
+        env: process.env,
+      });
+    } catch (e) {
+      // Node rejects some arguments outright, e.g. a task with a NUL character.
+      agent.status = "failed";
+      agent.error = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+      agent.finishedAt = Date.now();
+      this.notify();
+      return { id: agentId, status: "failed", text: "", error: agent.error, startedAt, finishedAt: agent.finishedAt };
+    }
     this.state.running.set(agentId, child);
 
     let stdout = "";
     let stderr = "";
     child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
+      stdout = appendCapped(stdout, chunk.toString("utf8"), MAX_STDOUT_CHARS);
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
@@ -269,6 +330,7 @@ export class AgentRunner {
         agent.status = "timed_out";
         agent.error = `timed out after ${timeoutMs / 1000}s`;
         agent.finishedAt = Date.now();
+        agent.exiting = true;
         this.#terminate(agentId, child);
         this.state.running.delete(agentId);
         this.notify();
@@ -279,6 +341,7 @@ export class AgentRunner {
         agent.status = "stopped";
         agent.error = "aborted";
         agent.finishedAt = Date.now();
+        agent.exiting = true;
         this.#terminate(agentId, child);
         this.state.running.delete(agentId);
         this.notify();
@@ -295,6 +358,7 @@ export class AgentRunner {
         this.#clearTermination(agentId);
         signal?.removeEventListener("abort", onAbort);
         this.state.running.delete(agentId);
+        agent.exiting = undefined;
         const finishedAt = Date.now();
         // Parse the final JSONL assistant message.
         const parsed = parsePiPrintJsonl(stdout);
@@ -336,6 +400,7 @@ export class AgentRunner {
         this.#clearTermination(agentId);
         signal?.removeEventListener("abort", onAbort);
         this.state.running.delete(agentId);
+        agent.exiting = undefined;
         agent.status = "failed";
         agent.error = err.message;
         agent.finishedAt = Date.now();

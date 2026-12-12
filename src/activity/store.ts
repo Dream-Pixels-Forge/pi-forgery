@@ -698,7 +698,8 @@ export class ForgeryActivityStore {
       }
     }
     for (const agent of snap.agents) {
-      this.#agents.set(agent.id, agent);
+      // Processes do not survive an export, so nothing can still be exiting.
+      this.#agents.set(agent.id, { ...agent, exiting: undefined });
     }
     // Restore model routing outcomes (goal 26 data) so they survive restart.
     if (snap.outcomes) {

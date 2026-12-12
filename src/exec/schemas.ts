@@ -61,6 +61,8 @@ export const PiLs = Type.Object({
 export const PiExec = Type.Object({
   command: Type.String({ description: "Full shell command line." }),
   args: Type.Optional(Type.Array(Type.String())),
+  /** Set to true to confirm the operation when guardrails require confirmation. */
+  confirm: Type.Optional(Type.Boolean()),
 });
 
 // ── Terminal image display (Kitty graphics protocol) ─────────────────────

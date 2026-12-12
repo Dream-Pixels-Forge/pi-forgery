@@ -12,6 +12,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable } from "@earendil-works/pi-tui";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { findBinding, hintFor } from "./keymap";
 import type { ForgeryAgentRecord, ForgeryRun, ForgerySnapshot, ForgerySubgoal } from "../activity/types";
 import {
   agentRowCols,
@@ -23,6 +24,8 @@ import {
   formatCost,
   formatDuration,
   formatTokens,
+  agentStatusCounts,
+  runUsage,
   oneLine,
   panel,
   progressBar,
@@ -30,6 +33,12 @@ import {
   safeText,
   statusGlyph,
   truncate,
+  formatStatusMetrics,
+  summarizeStatus,
+  callRow,
+  visibleCalls,
+  formatStopState,
+  runStopState,
 } from "./format";
 
 export const FORGERY_WIDGET_FOCUS_HINT = "focus + expand participant";
@@ -191,8 +200,9 @@ export class ForgeryWidget implements Component, Focusable {
   handleInput(data: string): void {
     // Any input that moves selection or toggle expand dirties the render.
     this.#dirty = true;
-    switch (data) {
-      case "\u001b": // escape — collapse expanded, or release focus back to the editor
+    const binding = findBinding("widget", data);
+    switch (binding?.action) {
+      case "back": // collapse expanded, or release focus back to the editor
         if (this.expandedId) {
           this.expandedId = undefined;
           this.scroll = 0;
@@ -201,8 +211,7 @@ export class ForgeryWidget implements Component, Focusable {
         }
         this.interaction?.requestRender();
         break;
-      case "\r":
-      case "\n": // Enter — toggle expand on the selected row
+      case "expand": {
         this.scroll = 0;
         const selected = this.#selectableRows[this.selectedIndex];
         if (selected) {
@@ -210,33 +219,33 @@ export class ForgeryWidget implements Component, Focusable {
         }
         this.interaction?.requestRender();
         break;
-      case "\u001b[A": // up
-      case "k":
+      }
+      case "selectUp":
         this.scroll = 0;
         this.selectedIndex = Math.max(0, this.selectedIndex - 1);
         this.interaction?.requestRender();
         break;
-      case "\u001b[B": // down
-      case "j":
+      case "selectDown":
         this.scroll = 0;
-        this.selectedIndex = Math.min(
-          this.#selectableRows.length - 1,
-          this.selectedIndex + 1,
-        );
+        this.selectedIndex = Math.min(this.#selectableRows.length - 1, this.selectedIndex + 1);
         this.interaction?.requestRender();
         break;
-      case "\u001b[5~": // PgUp — scroll transcript pane up (only when expanded)
+      case "scrollUp": // only when a row is expanded
         if (this.expandedId) {
           this.scroll = Math.max(0, this.scroll - 5);
           this.interaction?.requestRender();
         }
         break;
-      case "\u001b[6~": // PgDn — scroll transcript pane down (only when expanded)
+      case "scrollDown":
         if (this.expandedId) {
           this.scroll = this.scroll + 5;
           this.interaction?.requestRender();
         }
         break;
+      case undefined:
+        break;
+      default:
+        throw new Error(`keymap action "${binding?.action}" has no handler in the widget`);
     }
   }
 
@@ -259,7 +268,10 @@ export class ForgeryWidget implements Component, Focusable {
       this.#lastRendered = [];
       return [];
     }
-    if (!this.#dirty) return this.#lastRendered;
+    // Live content (spinners, elapsed time) changes with the clock even when
+    // the store does not, so never serve the cache while anything runs (B5).
+    const live = active !== undefined || runAgents.some((a) => a.status === "running");
+    if (!this.#dirty && !live) return this.#lastRendered;
 
     const lines = this.#cardLines(
       theme,
@@ -271,8 +283,14 @@ export class ForgeryWidget implements Component, Focusable {
       selectedId,
       runAgents,
     );
+    // Same output as last time (e.g. live recompute within the same second):
+    // hand back the cached array so callers can skip the repaint.
+    const hash = this.#linesHash(lines);
+    if (!this.#dirty && width === this.#lastRenderWidth && hash === this.#lastRenderedHash) {
+      return this.#lastRendered;
+    }
     this.#lastRenderWidth = width;
-    this.#lastRenderedHash = this.#linesHash(lines);
+    this.#lastRenderedHash = hash;
     this.#lastRendered = lines;
     this.#dirty = false;
     return lines;
@@ -318,9 +336,9 @@ export class ForgeryWidget implements Component, Focusable {
       runAgents,
     );
     const hint = this.focused
-      ? fit(theme.fg("muted", `  ↑↓ select · ⏎ expand · esc back`), width - 4)
+      ? fit(theme.fg("muted", `  ${hintFor("widget")}`), width - 4)
       : undefined;
-    return panel(body, { title: header, bottom: hint });
+    return panel(body, { title: header, bottom: hint, width });
   }
 
   /** Body lines of the card: agent rows then subgoal rows, bounded by maxRows. */
@@ -346,6 +364,14 @@ export class ForgeryWidget implements Component, Focusable {
         lines.push(fit(theme.fg("muted", `  … +${agentRows.more} more (⏎ dashboard)`), width));
         remaining -= 1;
       }
+    }
+    // Runs without agents: list their host calls so the card isn't empty (goal 41 B8).
+    if (runAgents.length === 0 && remaining > 0) {
+      const run = snap.runs.find((r) => r.status === "running");
+      const calls = visibleCalls(run?.calls ?? [], false);
+      const shown = calls.slice(-remaining); // newest calls fit last
+      for (const c of shown) lines.push(callRow(theme, c, width, snap.now, frame));
+      remaining -= shown.length;
     }
     // Expanded transcript pane for the focused row.
     if (this.expandedId && remaining > 0) {
@@ -381,7 +407,7 @@ export class ForgeryWidget implements Component, Focusable {
         width,
       );
     }
-    return fit(` ${theme.fg("dim", "forgery · idle")}`, width);
+    return fit(` ${theme.fg("dim", "forgery · idle — no runs yet · ctrl+alt+f dashboard")}`, width);
   }
 
   /** Finished-run summary card shown during the retention window. */
@@ -395,25 +421,27 @@ export class ForgeryWidget implements Component, Focusable {
     const lines: string[] = [];
     const agents = snap.agents.filter((a) => a.runId === run.id);
     const subgoals = run.subgoals ?? [];
-    const completedAgents = agents.filter((a) => a.status === "completed").length;
-    const failedAgents = agents.filter(
-      (a) => a.status === "failed" || a.status === "stopped" || a.status === "timed_out",
-    ).length;
-    const runningAgents = agents.filter((a) => a.status === "running").length;
+    const chips = agentStatusCounts(agents).map(({ status, count }) => `${count}${statusGlyph(status)}`).join(" ");
+    const usage = runUsage(run, snap.agents);
     const completedSubgoals = subgoals.filter((s) => s.status === "completed").length;
-    const duration = run.finishedAt ?? run.startedAt - run.startedAt;
+    // (finishedAt ?? startedAt) - startedAt: wall time of the run.
+    const duration = (run.finishedAt ?? run.startedAt) - run.startedAt;
     const durStr = formatDuration(duration);
-    const costStr = formatCost(run.metrics?.cost);
+    const costStr = usage.cost ? formatCost(usage.cost) : "";
 
-    const glyph = colorStatus(theme, run.status);
-    const statusStr = theme.fg("dim", run.status);
+    // Aborted runs say how they are winding down (goal 41 C1).
+    const stop = runStopState(run, snap.agents);
+    const glyph = stop
+      ? theme.fg(stop.exiting > 0 ? "warning" : "muted", statusGlyph("stopped"))
+      : colorStatus(theme, run.status);
+    const statusStr = theme.fg("dim", stop ? formatStopState(stop) : run.status);
     const title = ` ${glyph} ${theme.fg("text", theme.bold(run.name))} ${statusStr} · ${durStr}${costStr ? ` · ${costStr}` : ""}`;
 
     const bodyLines: string[] = [];
     bodyLines.push(
       theme.fg(
         "muted",
-        `${agents.length} agents · ${completedAgents}✓ ${failedAgents}✗ ${runningAgents}⠹ · subgoals ${completedSubgoals}/${subgoals.length} · ${formatTokens(snap.activeTotals?.tokens ?? 0)}`,
+        `${agents.length} ${agents.length === 1 ? "agent" : "agents"}${chips ? ` (${chips})` : ""} · subgoals ${completedSubgoals}/${subgoals.length} · ${formatTokens(usage.tokens ?? 0)} tok`,
       ),
     );
 
@@ -458,7 +486,7 @@ export class ForgeryWidget implements Component, Focusable {
       return [flat];
     }
 
-    return panel(lines, { title, bottom: theme.fg("muted", `  ⏎ details · esc back`) });
+    return panel(lines, { title, bottom: theme.fg("muted", `  ${hintFor("widget")}`), width });
   }
 
   #headerLine(
@@ -468,14 +496,11 @@ export class ForgeryWidget implements Component, Focusable {
     width: number,
     frame: number,
   ): string {
-    const totals = snap.activeTotals;
-    const tokens = totals?.tokens ? ` ${formatTokens(totals.tokens)} tok` : "";
-    const cost = totals?.cost ? ` ${formatCost(totals.cost)}` : "";
-    const calls = totals ? ` ${totals.calls} calls` : "";
-    const dur = active.startedAt ? ` ${formatDuration(snap.now - active.startedAt)}` : "";
+    // Same summary as the footer and status line (single source of truth).
+    const metrics = formatStatusMetrics(summarizeStatus(snap, () => snap.now));
     // Animated spinner while working; colored accent so "running" stands out.
     const glyph = renderStatus(theme, "running", frame, this.#animations);
-    const line = ` ${glyph} ${theme.fg("text", theme.bold("forgery"))} ${theme.fg("muted", active.name)} ·${calls}${tokens}${cost}${dur}`;
+    const line = ` ${glyph} ${theme.fg("text", theme.bold("forgery"))} ${theme.fg("muted", active.name)}${metrics ? ` · ${metrics}` : ""}`;
     return fit(line, width);
   }
 

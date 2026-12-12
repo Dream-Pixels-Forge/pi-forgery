@@ -12,6 +12,8 @@ import { ForgeryActivityStore } from "../activity/store";
 import type { CostManager } from "./cost-manager";
 
 export interface DevLoopConfig {
+  /** Aborts every phase agent and stops the loop. */
+  signal?: AbortSignal;
   /** Maximum iterations for the full loop (default: 3) */
   maxLoopIterations?: number;
   /** Maximum retries per phase (default: 2) */
@@ -92,7 +94,10 @@ export class DevLoopRunner {
   /**
    * Run the complete development loop for a given task.
    */
+  #signal?: AbortSignal;
+
   async run(task: string, config: DevLoopConfig = {}): Promise<DevLoopResult> {
+    this.#signal = config.signal;
     const {
       maxLoopIterations = 3,
       maxPhaseRetries = 2,
@@ -127,7 +132,6 @@ export class DevLoopRunner {
     // Main loop with iterations for refinement
     for (let iteration = 1; iteration <= maxLoopIterations; iteration++) {
       iterations = iteration;
-      console.log(`[DevLoop] Iteration ${iteration}/${maxLoopIterations}`);
 
       let iterationPhases: DevLoopPhaseResult[] = [];
       let iterationFailed = false;
@@ -155,6 +159,7 @@ export class DevLoopRunner {
             template: phase,
             maxRetries: 0, // We handle retries at loop level
             parentRunId: this.parentRunId,
+            signal: this.#signal,
             name: `${phase}-iter${iteration}-attempt${attempt}`,
           };
 
@@ -200,8 +205,6 @@ export class DevLoopRunner {
         if (!phasePassed && ["coder", "reviewer"].includes(phase)) {
           iterationFailed = true;
         }
-
-        console.log(`[DevLoop] ${phase}: ${phasePassed ? "PASSED" : "FAILED"} (attempt ${attempt}, ${durationMs}ms)`);
       }
 
       // Run review phase separately (it reviews the code output)
@@ -224,7 +227,6 @@ export class DevLoopRunner {
         const learningResult = await this.#runLearningPhase(task, artifacts, allPhases, iteration);
         artifacts.learning = learningResult.result;
         accumulatedContext += `\n\n=== LEARNING (iter ${iteration}) ===\n${learningResult.result.text}`;
-        console.log(`[DevLoop] Learning: ${learningResult.passed ? "PASSED" : "FAILED"}`);
       }
 
       // Check if we should continue iterating
@@ -233,12 +235,7 @@ export class DevLoopRunner {
       ));
       
       if (overallQuality >= qualityThreshold && !iterationFailed) {
-        console.log(`[DevLoop] Quality threshold met (${overallQuality.toFixed(2)} >= ${qualityThreshold}). Stopping.`);
         break;
-      }
-
-      if (iteration === maxLoopIterations) {
-        console.log(`[DevLoop] Max iterations reached.`);
       }
     }
 
@@ -328,6 +325,7 @@ Perform a thorough review. Output JSON with issues and approved boolean.`;
       cwd: this.cwd,
       template: "reviewer",
       parentRunId: this.parentRunId,
+      signal: this.#signal,
       name: `reviewer-iter${iteration}`,
       maxRetries: 1,
     });
@@ -377,6 +375,7 @@ Output JSON with: improvements[], patterns[], antiPatterns[], updatedContext, co
       cwd: this.cwd,
       template: "general",
       parentRunId: this.parentRunId,
+      signal: this.#signal,
       name: `learning-iter${iteration}`,
       outputSchema: {
         type: "object",

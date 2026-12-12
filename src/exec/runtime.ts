@@ -17,6 +17,7 @@
  */
 
 import type { TSchema, Static } from "typebox";
+import { Value } from "typebox/value";
 import type { ForgeryActivityStore } from "../activity/store";
 import type { ForgeryActivityMetrics } from "../activity/types";
 import { safeJson, safeText } from "../ui/format";
@@ -115,6 +116,11 @@ export function validateArgs(
   for (const [key, value] of Object.entries(input)) {
     out[key] = value;
   }
+  if (!Value.Check(schema, out)) {
+    const first = [...Value.Errors(schema, out)][0] as { instancePath?: string; path?: string; message?: string } | undefined;
+    const where = first?.instancePath || first?.path || "(root)";
+    return { ok: false, error: `${where}: ${first?.message ?? "invalid value"}` };
+  }
   return { ok: true, args: out };
 }
 
@@ -152,21 +158,33 @@ export function buildHostProxy(
 } {
   const planned: PlannedCall[] = [];
   const dryRun = Boolean(ctx.dryRun);
+  // One counter for every namespace: call ids must be unique within a run.
+  let callCounter = 0;
   const make = (prefix: string): Record<string, (...a: unknown[]) => Promise<unknown>> => {
     const target: Record<string, (...a: unknown[]) => Promise<unknown>> = {};
-    let callCounter = 0;
     for (const ref of registry.list()) {
       const dot = ref.indexOf(".");
       if (dot < 0) continue;
       const head = ref.slice(0, dot);
       if (head !== prefix) continue;
       const name = ref.slice(dot + 1);
-      target[name] = async (...args: unknown[]) => {
+      const call = async (...args: unknown[]) => {
         const spec = registry.get(ref)!;
         const raw = args.length === 1 ? args[0] : args;
         const { ok, args: vargs, error } = validateArgs(spec.schema, raw);
         if (!ok) {
-          throw new Error(`validation failed for ${ref}: ${error}`);
+          const message = `validation failed for ${ref}: ${error}`;
+          if (!dryRun && !signal.aborted) {
+            // Record it, so an invalid call nobody awaits is still visible.
+            const callId = `c${++callCounter}`;
+            try {
+              ctx.activity.beginCall(ctx.runId, callId, ref, {});
+              ctx.activity.finishCall(ctx.runId, callId, { success: false, error: message });
+            } catch {
+              /* run not started; skip bridging */
+            }
+          }
+          throw new Error(message);
         }
         const validatedArgs = vargs as Record<string, unknown>;
         // Dry-run: record the planned call but do not execute it.
@@ -174,6 +192,9 @@ export function buildHostProxy(
           planned.push({ ref, args: validatedArgs });
           return { preview: "dry-run" };
         }
+        // The tool has already reported the abort: an abandoned program must
+        // not cause any further side effects.
+        if (signal.aborted) throw new HostCallError(ref, abortReason(signal));
         const callId = `c${++callCounter}`;
         let bridged = false;
         try {
@@ -210,6 +231,13 @@ export function buildHostProxy(
           throw e;
         }
       };
+      target[name] = (...args) => {
+        const pending = call(...args);
+        // A program may end (e.g. on abort) before awaiting every call. The
+        // failure is already on the run, so it must not crash the host too.
+        pending.catch(() => {});
+        return pending;
+      };
     }
     return target;
   };
@@ -220,6 +248,26 @@ export function buildHostProxy(
     cost: make("cost"),
     planned,
   };
+}
+
+function abortReason(signal: AbortSignal): string {
+  return typeof signal.reason === "string" ? signal.reason : "aborted";
+}
+
+/** Reject as soon as `signal` aborts, otherwise settle with `p`. */
+function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    p.catch(() => {}); // abandoned: its late failure must not crash the host
+    return Promise.reject(new Error(abortReason(signal)));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error(abortReason(signal)));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+      (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+    );
+  });
 }
 
 /** A structured error a host proxy can throw when a call fails. */
@@ -262,29 +310,27 @@ export async function runProgram(
     }
   }
 
+  if (signal.aborted) return { ok: false, error: abortReason(signal) };
+
   const { pi, agents, activity, cost, planned } = buildHostProxy(registry, ctx, signal);
 
   // Wrap the body in an async function so top-level `await` works and the
   // user can use `return` in their program body. `new Function` produces:
-  //   function anonymous(pi, agents, activity, __host) {
+  //   function anonymous(pi, agents, activity, cost) {
   //     return (async () => {
   //       "use strict";
   //       ...user code...
   //     })();
   //   }
   const body = `\nreturn (async () => {\n"use strict";\n${code}\n})();\n`;
-  const factory: Function = new Function("pi", "agents", "activity", "cost", "__host", body);
-
-  const hostHandle = {
-    registry,
-    ctx,
-    signal,
-  };
+  const factory: Function = new Function("pi", "agents", "activity", "cost", body);
 
   try {
-    const value = await factory(pi, agents, activity, cost, hostHandle);
+    // Race the program against the signal so a hung await cannot block the
+    // tool forever when the user aborts or the deadline fires.
+    const value = await raceAbort(factory(pi, agents, activity, cost) as Promise<unknown>, signal);
     if (signal.aborted) {
-      return { ok: false, error: typeof signal.reason === "string" ? signal.reason : "aborted" };
+      return { ok: false, error: abortReason(signal) };
     }
     // Dry-run: return the planned call sequence instead of the program's value.
     if (ctx.dryRun) {

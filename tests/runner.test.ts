@@ -227,3 +227,30 @@ test("agents.run preserves structured value", async () => {
     usage: { input: 1, output: 2, cost: 0.01 },
   });
 });
+
+test("setConcurrency starts waiting agents when raised and drains when lowered", async () => {
+  const { binary } = stubbornPi("concurrency");
+  const runner = new AgentRunner({ piBinary: binary, maxConcurrent: 1 });
+  const abort = new AbortController();
+  const count = (status: string) => runner.listForUi().filter((a) => a.status === status).length;
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  const runs = [1, 2, 3, 4].map(() => runner.run({ task: "t", timeoutMs: 60_000 }, abort.signal));
+  try {
+    await settle();
+    assert.equal(count("running"), 1);
+    runner.setConcurrency(3);
+    await settle();
+    assert.equal(runner.concurrency, 3);
+    assert.equal(count("running"), 3);
+    runner.setConcurrency(1);
+    const first = runner.listForUi().at(-1)!; // newest first
+    runner.stop(first.id);
+    await runs[0];
+    await settle();
+    assert.equal(count("running"), 2, "lowering starts nothing new while over the cap");
+    assert.equal(count("queued"), 1);
+  } finally {
+    abort.abort();
+    await Promise.all(runs);
+  }
+});

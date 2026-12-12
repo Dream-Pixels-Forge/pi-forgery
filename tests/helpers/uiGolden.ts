@@ -21,6 +21,7 @@ import { ForgeryFooter, type ForgeryFooterContext } from "../../src/ui/footer.js
 import { ForgeryWidget, type ForgeryWidgetInteraction } from "../../src/ui/widget.js";
 import { ForgeryDashboard } from "../../src/ui/dashboard.js";
 import { icons, type UiStatus } from "../../src/ui/format.js";
+import { HostCallRegistry, runProgram } from "../../src/exec/runtime.js";
 
 const FIXTURE_DIR = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -29,6 +30,46 @@ const FIXTURE_DIR = path.join(
   "ui",
 );
 export const NOW = 1_700_000_000_000; // fixed clock for deterministic renders (SG-14)
+
+/**
+ * Goal 41 B6: a run whose `pi.read`, `pi.bash` and `agents.run` calls
+ * overlap, driven through the real runtime proxy. Resolution order:
+ * `agents.run` completes and `pi.bash` fails while `pi.read` is still
+ * pending when the program returns, so the store ends with one running,
+ * one failed and one completed call in the same run.
+ */
+export async function buildParallelCallsStore(): Promise<ForgeryActivityStore> {
+  const store = new ForgeryActivityStore();
+  const reg = new HostCallRegistry();
+  const anyObject = { type: "object", properties: {} } as never;
+  reg.register({ ref: "pi.read", schema: anyObject, kind: "tool", execute: () => new Promise(() => {}) });
+  reg.register({ ref: "pi.bash", schema: anyObject, kind: "tool", execute: async () => ({ error: "exit 1" }) });
+  reg.register({
+    ref: "agents.run",
+    schema: anyObject,
+    kind: "agent",
+    execute: async () => ({ value: "done", preview: "done" }),
+  });
+  store.start("run-1", { name: "demo" });
+  const result = await runProgram(
+    `pi.read({ path: "src/auth.ts" });
+     const bash = pi.bash({ command: "pnpm test" }).catch((e) => e.message);
+     await agents.run({ task: "review" });
+     await bash;
+     return "ok";`,
+    reg,
+    { runId: "run-1", activity: store, cwd: "." },
+    new AbortController().signal,
+  );
+  if (!result.ok) throw new Error(`parallel-calls program failed: ${result.error}`);
+  return store;
+}
+
+export async function buildParallelCallsSnapshot(): Promise<ForgerySnapshot> {
+  return (await buildParallelCallsStore()).snapshot();
+}
+
+const PARALLEL_CALLS_STORE = await buildParallelCallsStore();
 export const UPDATE = process.env.UPDATE_GOLDEN === "1";
 
 /** Fake theme: emits real ANSI escapes so pi-tui's width helpers strip them
@@ -62,7 +103,7 @@ export function stripTheme(line: string): string {
 
 /** Build the activity store + footer context for a scenario. */
 export function scenario(snapName: string): { snap: ForgerySnapshot; ctx: ForgeryFooterContext } {
-  const store = new ForgeryActivityStore();
+  let store = new ForgeryActivityStore();
   const ctx: ForgeryFooterContext = {
     gitBranch: () => "main",
     contextUsage: () => ({ tokens: 21_300, contextWindow: 32_000, percent: 42 }),
@@ -74,6 +115,10 @@ export function scenario(snapName: string): { snap: ForgerySnapshot; ctx: Forger
   const now = NOW;
 
   switch (snapName) {
+    case "parallel-calls":
+      store = PARALLEL_CALLS_STORE;
+      break;
+
     case "idle":
       // no runs, no agents
       break;
@@ -199,9 +244,10 @@ export const SCENARIOS: string[] = [
   "failed-run",
   "subgoal-tree",
   "long-task-name",
+  "parallel-calls",
 ];
 
-export const WIDTHS: number[] = [40, 80, 120];
+export const WIDTHS: number[] = [40, 60, 80, 120];
 
 /** Render a surface for a scenario at a width. */
 export function renderSurface(
@@ -209,8 +255,9 @@ export function renderSurface(
   snap: ForgerySnapshot,
   ctx: ForgeryFooterContext,
   width: number,
+  opts: { theme?: Theme } = {},
 ): string[] {
-  const theme = stubTheme();
+  const theme = opts.theme ?? stubTheme();
   const clock = () => NOW;
   const iconSet = icons("unicode");
   switch (surface) {

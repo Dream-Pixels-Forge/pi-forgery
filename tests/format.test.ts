@@ -29,12 +29,15 @@ import {
   progressBar,
   safeText,
   shortenCwd,
-  shortModel,
+  formatModel,
   statusGlyph,
   summarizeStatus,
   truncate,
   vw,
+  formatTimelineBar,
+  panel,
 } from "../src/ui/format.js";
+import { visibleWidth } from "@earendil-works/pi-tui";
 
 test("formatTokens", () => {
   assert.equal(formatTokens(0), "0");
@@ -106,21 +109,22 @@ test("effortMeter: 3-dot meter for known effort, empty for unknown", () => {
   assert.equal(effortMeter("weird"), "");
 });
 
-test("shortModel: strips date suffix, replaces hyphens with spaces", () => {
+test("formatModel: known Claude ids get a display name, others stay unchanged", () => {
   const cases: Array<[string, string]> = [
-    ["anthropic/claude-opus-5-5-20261001", "claude opus 5 5"],
-    ["anthropic/claude-sonnet-4-5-20261001", "claude sonnet 4 5"],
-    ["openai/gpt-5", "gpt 5"],
-    ["openai/gpt-5-mini-20261001", "gpt 5 mini"],
-    ["google/gemini-3-pro", "gemini 3 pro"],
-    ["gemini-2-0-flash", "gemini 2 0 flash"],
-    ["minimax/minimax-m3.1-flash", "minimax m3.1 flash"],
-    ["claude-3-7-sonnet-20261001", "claude 3 7 sonnet"],
-    ["gpt-4o", "gpt 4o"],
-    ["unknown-model-xyz", "unknown model xyz"],
+    ["anthropic/claude-opus-5-5-20261001", "Opus 5.5"],
+    ["anthropic/claude-sonnet-4-5-20261001", "Sonnet 4.5"],
+    ["openai/gpt-5", "openai/gpt-5"],
+    ["openai/gpt-5-mini-20261001", "openai/gpt-5-mini-20261001"],
+    ["google/gemini-3-pro", "google/gemini-3-pro"],
+    ["gemini-2-0-flash", "gemini-2-0-flash"],
+    ["minimax/minimax-m3.1-flash", "minimax/minimax-m3.1-flash"],
+    ["claude-3-7-sonnet-20261001", "Sonnet 3.7"],
+    ["gpt-4o", "gpt-4o"],
+    ["unknown-model-xyz", "unknown-model-xyz"],
+    ["qwen-72-instruct", "qwen-72-instruct"],
   ];
   for (const [input, expected] of cases) {
-    assert.equal(shortModel(input), expected, `shortModel(${input})`);
+    assert.equal(formatModel(input), expected, `formatModel(${input})`);
   }
 });
 
@@ -315,7 +319,7 @@ test("formatStatusSummary: call count uses singular and plural labels", () => {
   assert.equal(formatStatusSummary({ ...summary, calls: 2 }), "⠋ demo · 2 calls");
 });
 
-test("formatStatusSummary: zero cost is omitted", () => {
+test("formatStatusSummary: zero counts and cost are omitted", () => {
   const out = formatStatusSummary({
     active: true,
     glyph: "⠋",
@@ -326,7 +330,7 @@ test("formatStatusSummary: zero cost is omitted", () => {
     elapsed: undefined,
     status: "running",
   });
-  assert.equal(out, "⠋ demo · 0 calls · 0 tok");
+  assert.equal(out, "⠋ demo");
   assert.ok(!out.includes("—"), "zero cost must not render an em-dash segment");
 });
 
@@ -446,4 +450,71 @@ test("formatToolBreadcrumbs: renders arrow-connected sequence and prioritizes re
   // Narrow width drops older calls
   const narrow = formatToolBreadcrumbs(theme, calls, 20);
   assert.ok(narrow.includes("edit: src/auth.ts"), "newest call retained under tight width");
+});
+
+// ── SG-28: agent waterfall timeline bar ───────────────────────────────
+
+test("formatTimelineBar: agent fills entire run span", () => {
+  const bar = formatTimelineBar(0, 1000, 0, 1000, 10);
+  assert.equal(bar, "[██████████]");
+});
+
+test("formatTimelineBar: agent starts later than run start", () => {
+  const bar = formatTimelineBar(500, 1000, 0, 1000, 10);
+  assert.equal(bar, "[░░░░░█████]");
+});
+
+test("formatTimelineBar: agent finishes before run end", () => {
+  const bar = formatTimelineBar(0, 500, 0, 1000, 10);
+  assert.equal(bar, "[█████░░░░░]");
+});
+
+test("formatTimelineBar: agent in middle of run", () => {
+  const bar = formatTimelineBar(250, 750, 0, 1000, 10);
+  assert.equal(bar, "[░░██████░░]");
+});
+
+test("formatTimelineBar: zero-duration agent renders at least one cell", () => {
+  const bar = formatTimelineBar(500, 500, 0, 1000, 10);
+  assert.equal(bar, "[░░░░░█░░░░]");
+});
+
+test("formatTimelineBar: default cells is 24", () => {
+  const bar = formatTimelineBar(0, 500, 0, 1000);
+  assert.equal(bar.length, 26); // [ + 24 cells + ]
+});
+
+test("formatTimelineBar: cells <= 0 returns empty", () => {
+  assert.equal(formatTimelineBar(0, 1000, 0, 1000, 0), "");
+  assert.equal(formatTimelineBar(0, 1000, 0, 1000, -5), "");
+});
+
+test("formatTimelineBar: agent entirely before run start clamps", () => {
+  const bar = formatTimelineBar(-1000, -500, 0, 1000, 10);
+  assert.equal(bar, "[█░░░░░░░░░]");
+});
+
+test("formatTimelineBar: agent entirely after run end clamps", () => {
+  const bar = formatTimelineBar(1500, 2000, 0, 1000, 10);
+  assert.equal(bar, "[░░░░░░░░░░]");
+});
+
+// ── panel borders ─────────────────────────────────────────────────────
+
+test("panel: titled borders are as wide as the body", () => {
+  const p = panel(["abc", "hello world"], { title: "T", bottom: "B" });
+  const widths = p.map((l) => visibleWidth(l));
+  assert.ok(widths.every((w) => w === widths[1]), `all lines same width: ${widths}`);
+});
+
+test("panel: bottom border uses bottom corners", () => {
+  const p = panel(["abc"], { title: "T", bottom: "B" });
+  assert.ok(p[0]!.startsWith("╭") && p[0]!.endsWith("╮"), "top corners");
+  assert.ok(p.at(-1)!.startsWith("╰") && p.at(-1)!.endsWith("╯"), `bottom corners: ${p.at(-1)}`);
+});
+
+test("panel: width option fixes size and fits long content inside the border", () => {
+  const p = panel(["x".repeat(200), "short"], { title: "T", bottom: "B", width: 40 });
+  for (const l of p) assert.equal(visibleWidth(l), 40, `line is exactly 40: ${l}`);
+  for (const l of p.slice(1, -1)) assert.ok(l.endsWith(" │"), `right border kept: ${l}`);
 });

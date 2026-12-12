@@ -136,7 +136,7 @@ const isPolicy = (v: unknown): v is GuardrailPolicy =>
  * field values are validated (invalid values are ignored, leaving the section's
  * default). Never throws.
  */
-export function parseConfig(raw: unknown): ParsableForgeryConfig {
+export function parseConfig(raw: unknown, base: ForgeryConfig = DEFAULT_CONFIG): ParsableForgeryConfig {
   // If raw is null or undefined, return empty object to satisfy the "defaults when raw is empty" test.
   if (raw === null || raw === undefined) {
     return {};
@@ -152,12 +152,12 @@ export function parseConfig(raw: unknown): ParsableForgeryConfig {
     return {};
   }
 
-  // Start with a deep copy of the default config for all sections.
+  // Start from the layer below: fields that are absent or invalid keep its value.
   const result: ForgeryConfig = {
-    agents: structuredClone(DEFAULT_CONFIG.agents),
-    budget: structuredClone(DEFAULT_CONFIG.budget),
-    guardrails: structuredClone(DEFAULT_CONFIG.guardrails),
-    ui: structuredClone(DEFAULT_CONFIG.ui),
+    agents: structuredClone(base.agents),
+    budget: structuredClone(base.budget),
+    guardrails: structuredClone(base.guardrails),
+    ui: structuredClone(base.ui),
   };
 
   // ── agents ─────────────────────────────────────────────────────────────
@@ -298,82 +298,9 @@ export function parseConfig(raw: unknown): ParsableForgeryConfig {
   return result;
 }
 
-/** Layer `override` on top of `base` (section-level, not deep). Only override fields that are explicitly set in the override (not default-filled). */
-export function mergeConfig(base: ForgeryConfig, override: ParsableForgeryConfig): ForgeryConfig {
-  const out: ForgeryConfig = structuredClone(base);
-  // console.log('mergeConfig base:', base);
-  // console.log('mergeConfig override:', override);
-  if (override.agents) {
-    const agentsBase = { ...base.agents };
-    // Explicitly check each possible agents property
-    if (override.agents.maxConcurrent !== undefined && override.agents.maxConcurrent !== DEFAULT_CONFIG.agents.maxConcurrent) {
-      agentsBase.maxConcurrent = override.agents.maxConcurrent;
-    }
-    if (override.agents.timeoutMs !== undefined && override.agents.timeoutMs !== DEFAULT_CONFIG.agents.timeoutMs) {
-      agentsBase.timeoutMs = override.agents.timeoutMs;
-    }
-    if (override.agents.defaultModel !== undefined && override.agents.defaultModel !== DEFAULT_CONFIG.agents.defaultModel) {
-      agentsBase.defaultModel = override.agents.defaultModel;
-    }
-    out.agents = agentsBase;
-    // console.log('merged agents:', out.agents);
-  }
-  if (override.budget) {
-    const budgetBase = { ...base.budget };
-    // Explicitly check each possible budget property
-    if (override.budget.maxCostPerRun !== undefined && override.budget.maxCostPerRun !== DEFAULT_CONFIG.budget.maxCostPerRun) {
-      budgetBase.maxCostPerRun = override.budget.maxCostPerRun;
-    }
-    if (override.budget.maxTokensPerRun !== undefined && override.budget.maxTokensPerRun !== DEFAULT_CONFIG.budget.maxTokensPerRun) {
-      budgetBase.maxTokensPerRun = override.budget.maxTokensPerRun;
-    }
-    out.budget = budgetBase;
-  }
-  if (override.guardrails) {
-    const guardrailsBase = { ...base.guardrails };
-    // Explicitly check each possible guardrails property
-    if (override.guardrails.writePolicy !== undefined && override.guardrails.writePolicy !== DEFAULT_CONFIG.guardrails.writePolicy) {
-      guardrailsBase.writePolicy = override.guardrails.writePolicy;
-    }
-    if (override.guardrails.bashPolicy !== undefined && override.guardrails.bashPolicy !== DEFAULT_CONFIG.guardrails.bashPolicy) {
-      guardrailsBase.bashPolicy = override.guardrails.bashPolicy;
-    }
-    out.guardrails = guardrailsBase;
-  }
-  if (override.ui) {
-    const uiBase = { ...base.ui };
-    // Explicitly check each possible ui property
-    if (override.ui.widget !== undefined && override.ui.widget !== DEFAULT_CONFIG.ui.widget) {
-      uiBase.widget = override.ui.widget;
-    }
-    if (override.ui.footer !== undefined && override.ui.footer !== DEFAULT_CONFIG.ui.footer) {
-      uiBase.footer = override.ui.footer;
-    }
-    if (override.ui.maxRows !== undefined && override.ui.maxRows !== DEFAULT_CONFIG.ui.maxRows) {
-      uiBase.maxRows = override.ui.maxRows;
-    }
-    if (override.ui.retainMs !== undefined && override.ui.retainMs !== DEFAULT_CONFIG.ui.retainMs) {
-      uiBase.retainMs = override.ui.retainMs;
-    }
-    if (override.ui.animations !== undefined && override.ui.animations !== DEFAULT_CONFIG.ui.animations) {
-      uiBase.animations = override.ui.animations;
-    }
-    if (override.ui.lines !== undefined && override.ui.lines !== DEFAULT_CONFIG.ui.lines) {
-      uiBase.lines = override.ui.lines;
-    }
-    if (
-      override.ui.compactMax !== undefined &&
-      override.ui.compactMax !== DEFAULT_CONFIG.ui.compactMax
-    ) {
-      uiBase.compactMax = override.ui.compactMax;
-    }
-    if (override.ui.icons !== undefined && override.ui.icons !== DEFAULT_CONFIG.ui.icons) {
-      uiBase.icons = override.ui.icons;
-    }
-    out.ui = uiBase;
-  }
-  // console.log('mergeConfig result:', out);
-  return out;
+function stricter(a: GuardrailPolicy, b: GuardrailPolicy): GuardrailPolicy {
+  const order: GuardrailPolicy[] = ["off", "confirm", "block"];
+  return order.indexOf(a) > order.indexOf(b) ? a : b;
 }
 
 export interface LoadConfigOptions {
@@ -387,41 +314,33 @@ export interface LoadConfigOptions {
  */
 export function loadConfig(cwd: string, options: LoadConfigOptions = {}): ForgeryConfig {
   const home = options.home ?? homedir();
-  // Debug: log the home and paths
-  console.log(`[LOAD CONFIG DEBUG] home: ${home}`);
-  console.log(`[LOAD CONFIG DEBUG] cwd: ${cwd}`);
   const paths = [
     join(home, ".pi", "agent", "forgery.json"),
     join(cwd, ".pi", "forgery.json"),
   ];
-  console.log(`[LOAD CONFIG DEBUG] paths: ${JSON.stringify(paths)}`);
 
   let cfg = DEFAULT_CONFIG;
   for (const path of paths) {
     let raw: string;
     try {
-      if (!existsSync(path)) {
-        console.log(`[LOAD CONFIG DEBUG] File does not exist: ${path}`);
-        continue;
-      }
+      if (!existsSync(path)) continue;
       raw = readFileSync(path, "utf8");
-      console.log(`[LOAD CONFIG DEBUG] Read raw from ${path}: ${raw}`);
-    } catch (e) {
-      console.log(`[LOAD CONFIG DEBUG] Error reading ${path}: ${e}`);
+    } catch {
       continue;
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
-      console.log(`[LOAD CONFIG DEBUG] Parsed JSON from ${path}: ${JSON.stringify(parsed)}`);
     } catch {
-      console.log(`[LOAD CONFIG DEBUG] Invalid JSON in ${path}: ${raw}`);
       continue; // malformed file: keep what we had
     }
-    const parsedConfig = parseConfig(parsed);
-    console.log(`[LOAD CONFIG] Loading config from ${path}:`, parsedConfig);
-    cfg = mergeConfig(cfg, parsedConfig);
-    console.log(`[LOAD CONFIG] After merging ${path}:`, cfg);
+    const { writePolicy, bashPolicy } = cfg.guardrails;
+    cfg = { ...cfg, ...parseConfig(parsed, cfg) } as ForgeryConfig;
+    // A project (e.g. a cloned repo) may tighten the user's guardrails, never loosen them.
+    cfg.guardrails = {
+      writePolicy: stricter(writePolicy, cfg.guardrails.writePolicy),
+      bashPolicy: stricter(bashPolicy, cfg.guardrails.bashPolicy),
+    };
   }
   return cfg;
 }

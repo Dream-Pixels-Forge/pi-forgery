@@ -13,6 +13,7 @@
  */
 
 import type { ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { accessibleTheme } from "./theme";
 import type { Component, KeybindingsManager, TUI } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { ForgeryActivityStore } from "../activity/store";
@@ -243,6 +244,8 @@ export class ForgeryUiController {
     if (!live) return;
     this.#checkBudgets(snap);
     this.ui.setStatus(STATUS_KEY, this.#statusString(snap) || undefined);
+    // Re-sync the widget so elapsed times keep ticking for quiet agents (B5).
+    this.#syncWidget(snap);
   }
 
   /**
@@ -258,7 +261,7 @@ export class ForgeryUiController {
     }
     void ui.custom<void>(
       (tui: TUI, theme: Theme, keybindings: KeybindingsManager, done: (v: void) => void) => {
-        const dash = new ForgeryDashboard(tui, theme, keybindings, {
+        return new ForgeryDashboard(tui, accessibleTheme(theme), keybindings, {
           snapshot: () => this.store.snapshot(),
           done: () => done(undefined),
           hostCalls: this.hostCalls,
@@ -268,16 +271,13 @@ export class ForgeryUiController {
           },
           runner: this.runner,
         });
-        tui.showOverlay(dash, {
-          width: "94%",
-          minWidth: 48,
-          maxHeight: "90%",
-          anchor: "center",
-          margin: 1,
-        });
-        return dash;
       },
-      { overlay: true },
+      // Pi mounts the returned component itself; calling showOverlay here as
+      // well would draw a second dashboard on top of the first.
+      {
+        overlay: true,
+        overlayOptions: { width: "94%", minWidth: 48, maxHeight: "90%", anchor: "center", margin: 1 },
+      },
     );
   }
 
@@ -366,7 +366,7 @@ export class ForgeryUiController {
       },
     };
     this.widget = new ForgeryWidget(
-      () => ui.theme,
+      () => accessibleTheme(ui.theme),
       () => this.store.snapshot(),
       this.options.maxRows,
       { retainMs: this.options.retainMs },
@@ -404,7 +404,7 @@ export class ForgeryUiController {
       cwd: () => this.#read((c) => c.cwd),
     };
     this.footer = new ForgeryFooter(
-      () => this.ui!.theme,
+      () => accessibleTheme(this.ui!.theme),
       () => this.store.snapshot(),
       footerCtx,
       this.options.animations,

@@ -5,6 +5,8 @@
  */
 
 import { homedir } from "node:os";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import type { AgentRunner } from "../src/agents/runner.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ForgeryFooter, type ForgeryFooterContext } from "../src/ui/footer.js";
@@ -22,6 +24,11 @@ const ANSI: Record<string, string> = {
   warning: "33",
   border: "36",
 };
+/** Inert runner stub: the dashboard requires a runner for stop/retry. */
+function stubRunner(): AgentRunner {
+  return { stop: () => undefined, retry: async () => undefined } as unknown as AgentRunner;
+}
+
 function stubTheme() {
   return {
     fg: (color: string, text: string) => `\x1b[${ANSI[color] ?? "0"}m${text}\x1b[0m`,
@@ -49,7 +56,7 @@ test("ForgeryFooter: renders idle when no runs", () => {
   assert.equal(lines.length, 1);
   assert.match(lines[0], /main/);
   assert.match(cleanWidth(lines[0]), /ctx \[███░░░\] 42%/);
-  assert.match(cleanWidth(lines[0]), /minimax m3\.1 flash ●●○/); // shortModel + effort meter
+  assert.match(cleanWidth(lines[0]), /minimax\/minimax-m3\.1-flash ●●○/); // formatModel + effort meter
   assert.match(cleanWidth(lines[0]), /21\.3k\/32k/);
 });
 
@@ -151,7 +158,7 @@ test("ForgeryFooter: statusString() mirrors a compact line", () => {
 
   store.start("run-2", { name: "busy" });
   assert.match(footer.statusString(), /busy/);
-  assert.match(footer.statusString(), /0 calls/);
+  assert.doesNotMatch(footer.statusString(), /\b0 calls\b/, "zero counts are hidden");
 });
 
 test("ForgeryWidget: shouldShow true when a run is active", () => {
@@ -279,51 +286,20 @@ test("ForgeryFooter: colors context bar warning at 50% and error at 85%+", () =>
   assert.match(cleanWidth(line30), /\[██░░░░\] 30%/);
 });
 
-test("ForgeryFooter: hides model name while CI is pending", () => {
+test("ForgeryFooter: model and effort stay visible while CI is pending and after", () => {
   const store = new ForgeryActivityStore();
-  const ctx: ForgeryFooterContext = {
-    gitBranch: () => null,
-    contextUsage: () => null,
-    modelId: () => "minimax/minimax-m3.1-flash",
-    effort: () => "medium",
-    ciStatus: () => "pending",
-  };
-  const footer = new ForgeryFooter(() => stubTheme(), () => store.snapshot(), ctx);
-  const line = footer.render(200)[0];
-  // CI pending hides the model segment entirely.
-  assert.ok(!line.includes("m3.1-flash"), "model should be hidden during CI pending");
-  assert.ok(!line.includes("med"), "effort should be hidden during CI pending");
-  // CI status itself is still shown.
-  assert.match(line, /CI/);
-});
-
-test("ForgeryFooter: restores model name with reveal animation after CI settles", () => {
-  const store = new ForgeryActivityStore();
-  let now = 1000;
-  const clock = () => now;
-  const ctx: ForgeryFooterContext = {
-    gitBranch: () => null,
-    contextUsage: () => null,
-    modelId: () => "minimax/minimax-m3.1-flash",
-    effort: () => "medium",
-    ciStatus: () => "pending",
-  };
-  const footer = new ForgeryFooter(() => stubTheme(), () => store.snapshot(), ctx, true, clock);
-
-  // While CI is pending, model is hidden.
-  assert.ok(!footer.render(200)[0].includes("m3.1-flash"), "model hidden during CI pending");
-
-  // CI leaves pending → restore animation begins at the current clock time.
-  ctx.ciStatus = () => "green";
-  now = 2000;
-  // Right after CI settles the model is still hidden (progress is 0).
-  assert.ok(!footer.render(200)[0].includes("m3.1-flash"), "model hidden right after CI settles");
-
-  // Advance past the 3 s restore window → model name fully restored.
-  now = 6000;
-  const line = footer.render(200)[0];
-  assert.match(line, /m3\.1 flash/);
-  assert.match(line, /●●○/);
+  for (const status of ["pending", "passing"]) {
+    const ctx: ForgeryFooterContext = {
+      gitBranch: () => null,
+      contextUsage: () => null,
+      modelId: () => "minimax/minimax-m3.1-flash",
+      effort: () => "medium",
+      ciStatus: () => status,
+    };
+    const line = new ForgeryFooter(() => stubTheme(), () => store.snapshot(), ctx).render(200)[0];
+    assert.match(line, /minimax-m3\.1-flash ●●○/, status);
+    assert.match(line, /CI/, status);
+  }
 });
 
 // ── SG-07: widget row budget & change detection ─────────────────────────
@@ -518,6 +494,7 @@ function dashboardWithRuns(runNames: string[]): { dash: ForgeryDashboard; done: 
       },
       hostCalls: ["pi.read", "agents.run"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   return { dash, done: () => closed };
@@ -588,6 +565,7 @@ test("ForgeryDashboard: settings Enter does not close overlay", () => {
       },
       hostCalls: [],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   dash.handleInput("2"); // switch to settings
@@ -615,8 +593,8 @@ test("ForgeryDashboard: ? opens help overlay, any key closes", () => {
   assert.equal((dash as any).helpOpen, false, "any key closes help");
 });
 
-test("ForgeryDashboard: help bar present in activity view", () => {
-  const { dash } = dashboardWithRuns(["run-a"]);
+test("ForgeryDashboard: tab bar shown when there are several runs", () => {
+  const { dash } = dashboardWithRuns(["run-a", "run-b"]);
   const lines = dash.render(120);
   assert.ok(lines.some((l) => l.includes("run-a")), "tab bar shows run name");
   assert.ok(lines.some((l) => l.includes("›")), "tab bar shows tab glyphs");
@@ -637,6 +615,7 @@ function dashboardWithAgents(agents: ForgeryAgentRecord[]): { dash: ForgeryDashb
       done: () => {},
       hostCalls: ["pi.read"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   return { dash };
@@ -691,7 +670,7 @@ test("ForgeryDashboard: agent table shows aligned columns and frozen durations",
   assert.ok(out.includes("t2"), "running agent turns t2");
   assert.ok(out.includes("12"), "calls value shown");
   assert.ok(out.includes("calls"), "calls column header");
-  assert.ok(out.includes("12.3k"), "tokens compact");
+  assert.ok(out.includes("13.3k"), "tokens = input + output, compact");
   assert.ok(out.includes("$0.42"), "cost shown");
 });
 
@@ -786,7 +765,7 @@ test("ForgeryFooter: two-line layout when segments overflow (SG-10)", () => {
   const lines = footer.render(40);
   assert.equal(lines.length, 2, "auto switches to two lines when overflowing");
   // Line 1 = session (model + branch), line 2 = activity (ctx + run).
-  assert.match(lines[0], /opus 5 5/);
+  assert.match(lines[0], /Opus 5\.5/);
   assert.match(lines[0], /main/);
   assert.match(lines[1], /ctx/);
 });
@@ -849,7 +828,7 @@ test("ForgeryWidget: visible by default; setVisible(false) renders nothing", () 
 test("ForgeryWidget: update marks dirty only when content changed", () => {
   const store = new ForgeryActivityStore();
   store.start("run-1", { name: "demo" });
-  const widget = new ForgeryWidget(() => stubTheme(), () => store.snapshot(), 8);
+  const widget = new ForgeryWidget(() => stubTheme(), () => store.snapshot(), 8, undefined, undefined, true, () => 0);
   widget.render(120); // prime
   assert.equal(widget.dirty, false, "clean after render");
 
@@ -873,7 +852,7 @@ test("ForgeryWidget: update marks dirty only when content changed", () => {
 test("ForgeryWidget: render returns cached lines when not dirty", () => {
   const store = new ForgeryActivityStore();
   store.start("run-1", { name: "demo" });
-  const widget = new ForgeryWidget(() => stubTheme(), () => store.snapshot(), 8);
+  const widget = new ForgeryWidget(() => stubTheme(), () => store.snapshot(), 8, undefined, undefined, true, () => 0);
   const first = widget.render(120);
   const second = widget.render(120);
   assert.equal(first, second, "same reference when not dirty");
@@ -903,6 +882,7 @@ function dashboardWithLongAgent(): { dash: ForgeryDashboard; store: ForgeryActiv
       done: () => {},
       hostCalls: ["pi.read"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   return { dash, store };
@@ -949,6 +929,359 @@ test("ForgeryDashboard: widget expanded pane scrolls long agent text", () => {
   const scrolledText = scrolledRender.join("\n");
   // Scrolled content should be different from first render
   assert.ok(scrolledText.length > 0, "scrolled output should have content");
+});
+
+// ── SG-28: dashboard agent waterfall timeline ─────────────────────────
+
+test("ForgeryDashboard: `w` toggles timeline mode", () => {
+  const store = new ForgeryActivityStore();
+  store.start("run-1", { name: "demo" });
+  const now = 1_700_000_000_000;
+  const run = store.get("run-1")!;
+  run.startedAt = now - 10_000;
+  run.finishedAt = now;
+  store.addAgent({
+    id: "a-1",
+    name: "planner",
+    task: "plan",
+    status: "completed",
+    runId: "run-1",
+    startedAt: now - 9000,
+    finishedAt: now - 7000,
+    updatedAt: now - 7000,
+  });
+  const dash = new ForgeryDashboard(
+    { requestRender: () => {} },
+    stubTheme(),
+    {} as never,
+    {
+      snapshot: () => store.snapshot(),
+      done: () => {},
+      hostCalls: [],
+      agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
+    },
+  );
+  assert.equal((dash as any).timelineMode, false, "timeline off initially");
+  dash.handleInput("w");
+  assert.equal((dash as any).timelineMode, true, "w turns timeline on");
+  dash.handleInput("w");
+  assert.equal((dash as any).timelineMode, false, "w toggles timeline off");
+});
+
+test("ForgeryDashboard: timeline renders agent bars with labels", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "demo" });
+  const run = store.get("run-1")!;
+  run.startedAt = now - 10_000;
+  run.finishedAt = now;
+  store.addAgent({
+    id: "a-1",
+    name: "planner",
+    task: "plan",
+    status: "completed",
+    runId: "run-1",
+    startedAt: now - 9000,
+    finishedAt: now - 7000,
+    updatedAt: now - 7000,
+  });
+  store.addAgent({
+    id: "a-2",
+    name: "researcher",
+    task: "research",
+    status: "completed",
+    runId: "run-1",
+    startedAt: now - 8000,
+    finishedAt: now - 4000,
+    updatedAt: now - 4000,
+  });
+  const dash = new ForgeryDashboard(
+    { requestRender: () => {} },
+    stubTheme(),
+    {} as never,
+    {
+      snapshot: () => store.snapshot(),
+      done: () => {},
+      hostCalls: [],
+      agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
+    },
+  );
+  dash.handleInput("w");
+  const lines = dash.render(100);
+  const text = lines.join("\n");
+  assert.ok(text.includes("planner"), "planner label shown");
+  assert.ok(text.includes("researcher"), "researcher label shown");
+  assert.ok(/\[░*█+░*\]/.test(text), "timeline bar rendered");
+});
+
+test("ForgeryDashboard: timeline shows empty state when no agents", () => {
+  const store = new ForgeryActivityStore();
+  store.start("run-1", { name: "empty" });
+  const dash = new ForgeryDashboard(
+    { requestRender: () => {} },
+    stubTheme(),
+    {} as never,
+    {
+      snapshot: () => store.snapshot(),
+      done: () => {},
+      hostCalls: [],
+      agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
+    },
+  );
+  dash.handleInput("w");
+  const lines = dash.render(100);
+  const text = lines.join("\n");
+  assert.ok(text.includes("no agents"), "empty state message shown");
+});
+
+/** Build a timeline-mode dashboard over a store, with room for many rows. */
+function timelineDash(store: ForgeryActivityStore, rows = 100): ForgeryDashboard {
+  const dash = new ForgeryDashboard({ requestRender: () => {} }, stubTheme(), {} as never, {
+    snapshot: () => store.snapshot(),
+    done: () => {},
+    hostCalls: [],
+    agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+    runner: stubRunner(),
+    rows,
+  });
+  dash.handleInput("w");
+  return dash;
+}
+
+/** The timeline bar on the line labelled `name` (ANSI stripped). */
+function barFor(lines: string[], name: string): string | undefined {
+  const line = lines.map(cleanWidth).find((l) => new RegExp(`\\b${name}\\s`).test(l));
+  return line?.match(/\[[░█]+\]/)?.[0];
+}
+
+test("ForgeryDashboard: timeline bar cells match agent start and duration", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "exact" });
+  const run = store.get("run-1")!;
+  run.startedAt = now - 10_000;
+  run.finishedAt = now;
+  // 20%–60% of the run span.
+  store.addAgent({
+    id: "a-1", name: "mid", task: "t", status: "completed", runId: "run-1",
+    startedAt: now - 8000, finishedAt: now - 4000, updatedAt: now - 4000,
+  });
+  const bar = barFor(timelineDash(store).render(100), "mid");
+  assert.ok(bar, "bar rendered for agent");
+  const cells = bar!.length - 2;
+  const first = bar!.indexOf("█") - 1;
+  const last = bar!.lastIndexOf("█") - 1;
+  assert.equal(first, Math.floor(0.2 * cells), "bar starts at 20% of the run");
+  assert.equal(last + 1, Math.ceil(0.6 * cells), "bar ends at 60% of the run");
+});
+
+test("ForgeryDashboard: timeline running agent extends to the end", () => {
+  const store = new ForgeryActivityStore();
+  const now = Date.now();
+  store.start("run-1", { name: "live" });
+  store.get("run-1")!.startedAt = now - 10_000;
+  store.addAgent({
+    id: "a-1", name: "busy", task: "t", status: "running", runId: "run-1",
+    startedAt: now - 5000, updatedAt: now,
+  });
+  const bar = barFor(timelineDash(store).render(100), "busy");
+  assert.ok(bar, "bar rendered for running agent");
+  assert.ok(bar!.endsWith("█]"), `running bar reaches the last cell: ${bar}`);
+  assert.ok(bar!.startsWith("[░"), "running bar starts after the run start");
+});
+
+test("ForgeryDashboard: timeline shows an empty bar for agents that never started", () => {
+  const store = new ForgeryActivityStore();
+  const now = Date.now();
+  store.start("run-1", { name: "queue" });
+  store.get("run-1")!.startedAt = now - 10_000;
+  const base = { task: "t", runId: "run-1", startedAt: now - 5000, updatedAt: now };
+  store.addAgent({ ...base, id: "q", name: "waiting", status: "queued" });
+  store.addAgent({ ...base, id: "n", name: "dropped", status: "stopped", neverStarted: true, finishedAt: now });
+  const lines = timelineDash(store).render(100);
+  for (const name of ["waiting", "dropped"]) assert.match(barFor(lines, name) ?? "", /^\[░+\]$/, name);
+});
+
+test("ForgeryDashboard: timeline excludes agents from other runs", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "mine" });
+  store.start("run-2", { name: "other" });
+  for (const [id, runId, name] of [["a-1", "run-1", "ours"], ["a-2", "run-2", "intruder"]]) {
+    store.addAgent({
+      id: id!, name: name!, task: "t", status: "completed", runId: runId!,
+      startedAt: now - 5000, finishedAt: now - 1000, updatedAt: now - 1000,
+    });
+  }
+  const dash = timelineDash(store);
+  // Focus run-1 explicitly by index.
+  const runs = store.snapshot().runs;
+  (dash as any).runIndex = runs.findIndex((r) => r.id === "run-1");
+  const text = dash.render(100).map(cleanWidth).join("\n");
+  assert.ok(text.includes("ours"), "focused run's agent shown");
+  assert.ok(!text.includes("intruder"), "other run's agent not shown");
+});
+
+test("ForgeryDashboard: timeline renders 25 parallel agents within width", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "wide" });
+  const run = store.get("run-1")!;
+  run.startedAt = now - 25_000;
+  run.finishedAt = now;
+  for (let i = 0; i < 25; i++) {
+    store.addAgent({
+      id: `a-${i}`, name: `agent${i}`, task: "t", status: "completed", runId: "run-1",
+      startedAt: now - 25_000 + i * 1000, finishedAt: now - 25_000 + (i + 1) * 1000,
+      updatedAt: now,
+    });
+  }
+  for (const width of [60, 120]) {
+    const lines = timelineDash(store).render(width);
+    for (const l of lines) {
+      assert.ok(visibleWidth(l) <= width, `line fits width ${width}: ${cleanWidth(l)}`);
+    }
+    for (let i = 0; i < 25; i++) {
+      const bar = barFor(lines, `agent${i}`);
+      assert.ok(bar, `agent${i} has a bar at width ${width}`);
+      const cells = bar!.length - 2;
+      assert.equal(bar!.indexOf("█") - 1, Math.floor((i / 25) * cells), `agent${i} start cell`);
+    }
+  }
+});
+
+test("ForgeryDashboard: panel right border is intact at any width (table and timeline)", () => {
+  const store = new ForgeryActivityStore();
+  const now = Date.now();
+  store.start("run-1", { name: "a fairly long run name for the tab bar and summary" });
+  store.addAgent({
+    id: "a-1", name: "planner", task: "plan a very long task description ".repeat(5),
+    status: "running", runId: "run-1", startedAt: now - 3000, updatedAt: now,
+  });
+  for (const width of [50, 80, 120]) {
+    for (const timeline of [false, true]) {
+      const dash = timelineDash(store);
+      if (!timeline) dash.handleInput("w");
+      const lines = dash.render(width).map(cleanWidth);
+      for (const l of lines) {
+        assert.equal(visibleWidth(l), width, `exact width ${width}: ${l}`);
+        assert.ok(/[╮│╯]$/.test(l), `ends with border at ${width} (timeline=${timeline}): ${l}`);
+      }
+    }
+  }
+});
+
+test("ForgeryDashboard: tab bar fits inside the panel (elapsed time not cut off)", () => {
+  const store = new ForgeryActivityStore();
+  store.start("run-1", { name: "demo" });
+  for (const width of [60, 100]) {
+    const tab = timelineDash(store).render(width).map(cleanWidth)[1]!;
+    assert.ok(tab.includes("demo"), `tab bar row: ${tab}`);
+    assert.ok(!/…\s*│$/.test(tab), `tab bar not truncated at ${width}: ${tab}`);
+  }
+});
+
+/** Table-mode dashboard with a running agent, a long-named agent and usage figures. */
+function tableDash(): ForgeryDashboard {
+  const store = new ForgeryActivityStore();
+  const now = Date.now();
+  store.start("run-1", { name: "narrow" });
+  store.addAgent({
+    id: "a-1", name: "planner", task: "plan", status: "running", runId: "run-1",
+    startedAt: now - 3000, updatedAt: now, current: "reading the spec",
+    usage: { input: 10, output: 1200, cost: 0.12 } as never,
+  });
+  store.addAgent({
+    id: "a-2", name: "a-very-long-agent-name-indeed", task: "t", status: "completed",
+    runId: "run-1", startedAt: now - 9000, finishedAt: now - 1000, updatedAt: now - 1000,
+  });
+  const dash = timelineDash(store);
+  dash.handleInput("w"); // back to table view
+  return dash;
+}
+
+/** The table header row and agent rows (ANSI stripped). */
+function tableRows(dash: ForgeryDashboard, width: number): { header: string; rows: string[] } {
+  const lines = dash.render(width).map(cleanWidth);
+  const h = lines.findIndex((l) => /\bname\b/.test(l) && /\btime\b/.test(l));
+  assert.ok(h >= 0, `table header present at width ${width}:\n${lines.join("\n")}`);
+  return { header: lines[h]!, rows: lines.slice(h + 1, h + 3) };
+}
+
+test("ForgeryDashboard: agent table keeps every column at wide widths", () => {
+  const { header } = tableRows(tableDash(), 120);
+  for (const col of ["name", "activity", "turns", "calls", "tokens", "cost", "time"]) {
+    assert.ok(header.includes(col), `${col} column shown at 120: ${header}`);
+  }
+});
+
+test("ForgeryDashboard: agent table fits narrow terminals without cutting columns", () => {
+  for (const width of [40, 50, 60, 80]) {
+    const { header, rows } = tableRows(tableDash(), width);
+    assert.ok(/time │$/.test(header), `time is the last header column at ${width}: ${header}`);
+    assert.ok(rows.some((r) => r.includes("planner")), `agent name visible at ${width}: ${rows.join(" / ")}`);
+    for (const r of rows) {
+      assert.ok(/(\d+(ms|s|m|h)|<1s|—) │$/.test(r), `row ends with its time at ${width}: ${r}`);
+    }
+  }
+});
+
+test("ForgeryDashboard: agent table keeps the time column on very narrow terminals", () => {
+  for (const width of [20, 22, 25, 28, 30, 32, 33, 36]) {
+    const { header, rows } = tableRows(tableDash(), width);
+    assert.ok(/time │$/.test(header), `time is the last header column at ${width}: ${header}`);
+    for (const r of rows) {
+      assert.ok(/(\d+(ms|s|m|h)|<1s|—) │$/.test(r), `row ends with its time at ${width}: ${r}`);
+    }
+  }
+});
+
+test("ForgeryDashboard: agent table columns follow the goal 41 width steps", () => {
+  const shown = (w: number) => {
+    const { header } = tableRows(tableDash(), w);
+    return ["turns", "calls", "tokens", "cost"].filter((c) => header.includes(c));
+  };
+  assert.deepEqual(shown(59), []);
+  assert.deepEqual(shown(60), ["tokens", "cost"]);
+  assert.deepEqual(shown(89), ["tokens", "cost"]);
+  assert.deepEqual(shown(90), ["turns", "calls", "tokens", "cost"]);
+});
+
+test("ForgeryDashboard: timeline rows keep their time at any width from 20", () => {
+  const dash = tableDash();
+  dash.handleInput("w");
+  for (let width = 20; width <= 130; width++) {
+    const lines = dash.render(width).map(cleanWidth);
+    const at = lines.findIndex((l) => l.includes("│ timeline"));
+    for (const l of lines.slice(at + 1, at + 3)) {
+      assert.equal(visibleWidth(l), width);
+      assert.match(l, /(\d+(s|m|h)|<1s) │$/, `time kept at ${width}`);
+    }
+  }
+});
+
+test("ForgeryDashboard: timeline uses table order, so the selected row is the agent acted on", () => {
+  const store = new ForgeryActivityStore();
+  const now = 1_700_000_000_000;
+  store.start("run-1", { name: "order" });
+  const base = { task: "t", runId: "run-1", startedAt: now - 5000, finishedAt: now, updatedAt: now };
+  store.addAgent({ ...base, id: "ok", name: "fine", status: "completed" });
+  store.addAgent({ ...base, id: "bad", name: "broken", status: "timed_out", error: "x" });
+  let stopped = "";
+  const dash = new ForgeryDashboard({ requestRender: () => {} }, stubTheme(), {} as never, {
+    snapshot: () => store.snapshot(), done: () => {}, hostCalls: [],
+    agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+    runner: { stop: (id: string) => void (stopped = id) } as unknown as AgentRunner,
+  });
+  dash.handleInput("w");
+  const raw = dash.render(100).find((l) => cleanWidth(l).includes("▌"))!;
+  assert.match(cleanWidth(raw), /▌ broken/);
+  assert.ok(raw.includes(`\x1b[${ANSI.error}m[`), "timed-out bar uses the error colour");
+  dash.handleInput("s");
+  assert.equal(stopped, "bad");
 });
 
 // ── SG-19: dashboard events timeline & items ──────────────────────────
@@ -1004,6 +1337,7 @@ function dashboardWithEvents(): { dash: ForgeryDashboard; store: ForgeryActivity
       done: () => {},
       hostCalls: ["pi.read"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   return { dash, store };
@@ -1048,6 +1382,7 @@ test("ForgeryDashboard: items pane hidden when no items", () => {
       done: () => {},
       hostCalls: ["pi.read"],
       agentConfig: { maxConcurrent: 4, piBinary: "pi" },
+      runner: stubRunner(),
     },
   );
   const out = dash.render(200).join("\n");

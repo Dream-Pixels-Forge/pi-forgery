@@ -134,7 +134,7 @@ class ImageOverlay implements Component, Focusable {
   invalidate(): void {}
 
   render(width: number): string[] {
-    return this.image.render(width);
+    return [...this.image.render(width)];
   }
 
   handleInput(data: string): void {
@@ -185,7 +185,7 @@ class VideoOverlay implements Component, Focusable {
   invalidate(): void {}
 
   render(width: number): string[] {
-    return this.image ? this.image.render(width) : [];
+    return this.image ? [...this.image.render(width)] : [];
   }
 
   handleInput(data: string): void {
