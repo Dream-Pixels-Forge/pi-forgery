@@ -298,6 +298,11 @@ export function parseConfig(raw: unknown, base: ForgeryConfig = DEFAULT_CONFIG):
   return result;
 }
 
+function stricter(a: GuardrailPolicy, b: GuardrailPolicy): GuardrailPolicy {
+  const order: GuardrailPolicy[] = ["off", "confirm", "block"];
+  return order.indexOf(a) > order.indexOf(b) ? a : b;
+}
+
 export interface LoadConfigOptions {
   /** Home directory override (tests inject a temp dir). */
   home?: string;
@@ -329,7 +334,13 @@ export function loadConfig(cwd: string, options: LoadConfigOptions = {}): Forger
     } catch {
       continue; // malformed file: keep what we had
     }
+    const { writePolicy, bashPolicy } = cfg.guardrails;
     cfg = { ...cfg, ...parseConfig(parsed, cfg) } as ForgeryConfig;
+    // A project (e.g. a cloned repo) may tighten the user's guardrails, never loosen them.
+    cfg.guardrails = {
+      writePolicy: stricter(writePolicy, cfg.guardrails.writePolicy),
+      bashPolicy: stricter(bashPolicy, cfg.guardrails.bashPolicy),
+    };
   }
   return cfg;
 }

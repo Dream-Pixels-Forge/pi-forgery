@@ -12,6 +12,7 @@ import { DevLoopRunner } from "../src/agents/dev-loop.js";
 import { loadConfig } from "../src/config.js";
 import { HostCallRegistry, runProgram, type HostExecCtx } from "../src/exec/runtime.js";
 import { createForgeryExecTool, makeRegistry } from "../src/exec/tool.js";
+import { ForgeryFooter } from "../src/ui/footer.js";
 import { agentElapsed } from "../src/ui/format.js";
 import { NOW, renderSurface, scenario, stripTheme } from "./helpers/uiGolden.js";
 
@@ -65,6 +66,18 @@ test("a queued agent has no elapsed time yet", () => {
   assert.equal(agentElapsed({ status: "running", startedAt: NOW - 5000 }, NOW), 5000);
 });
 
+test("a one-line footer also keeps the active run", () => {
+  const { snap, ctx } = scenario("one-running-agent");
+  const theme = { fg: (_c: string, t: string) => t, bold: (t: string) => t } as never;
+  const footer = new ForgeryFooter(() => theme, () => snap, ctx, false, () => NOW, 1);
+  for (const w of [30, 40, 60]) {
+    const lines = footer.render(w);
+    assert.equal(lines.length, 1);
+    assert.ok(vw(lines[0]!) <= w);
+    assert.ok(lines[0]!.includes(snap.runs[0]!.name.slice(0, 4)), `${w}: ${lines[0]}`);
+  }
+});
+
 // ── config ───────────────────────────────────────────────────────────────
 
 test("a project can set a value back to the default, and invalid values keep the global one", () => {
@@ -72,16 +85,18 @@ test("a project can set a value back to the default, and invalid values keep the
   mkdirSync(join(home, ".pi", "agent"), { recursive: true });
   mkdirSync(join(cwd, ".pi"), { recursive: true });
   writeFileSync(join(home, ".pi", "agent", "forgery.json"), JSON.stringify({
-    agents: { maxConcurrent: 2, timeoutMs: 90_000 }, guardrails: { writePolicy: "block" }, ui: { footer: false },
+    agents: { maxConcurrent: 2, timeoutMs: 90_000 }, guardrails: { writePolicy: "block", bashPolicy: "confirm" }, ui: { footer: false },
   }));
   writeFileSync(join(cwd, ".pi", "forgery.json"), JSON.stringify({
-    agents: { maxConcurrent: 4, timeoutMs: "soon" }, guardrails: { writePolicy: "off" }, ui: { footer: true },
+    agents: { maxConcurrent: 4, timeoutMs: "soon" }, guardrails: { writePolicy: "off", bashPolicy: "block" }, ui: { footer: true },
   }));
   const cfg = loadConfig(cwd, { home });
   assert.deepEqual(
-    [cfg.agents.maxConcurrent, cfg.agents.timeoutMs, cfg.guardrails.writePolicy, cfg.ui.footer],
-    [4, 90_000, "off", true],
+    [cfg.agents.maxConcurrent, cfg.agents.timeoutMs, cfg.ui.footer],
+    [4, 90_000, true],
   );
+  // A project (e.g. a cloned repo) may tighten the user's guardrails, never loosen them.
+  assert.deepEqual(cfg.guardrails, { writePolicy: "block", bashPolicy: "block" });
 });
 
 test("session start applies agents.maxConcurrent from the config", async () => {
@@ -252,4 +267,18 @@ test("a host call nobody awaits after an abort does not crash the host", async (
     process.removeAllListeners("unhandledRejection");
     for (const l of previous) process.on("unhandledRejection", l);
   }
+});
+
+test("an invalid host call is recorded on the run even when nobody awaits it", async () => {
+  const registry = new HostCallRegistry();
+  registry.register({
+    ref: "pi.write", kind: "tool", execute: async () => ({ value: 1 }),
+    schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } as never,
+  });
+  const store = new ForgeryActivityStore();
+  store.start("r");
+  await runProgram("pi.write({}); return 1;", registry, { runId: "r", activity: store, cwd: "." }, new AbortController().signal);
+  const [call] = store.get("r")!.calls;
+  assert.equal(call?.status, "failed");
+  assert.match(call?.error ?? "", /missing required field "path"/);
 });

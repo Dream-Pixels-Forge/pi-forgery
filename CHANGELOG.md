@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host calls are refused once a run is aborted
 - Dashboard frame and time column stay intact on narrow terminals
 - Costs under one cent are no longer cut off, and a narrow footer shortens the active run instead of dropping it
-- Project config can set a value back to its default; invalid values keep the global setting
+- Project config can set a value back to its default; invalid values keep the global setting; guardrails can only be tightened
 - Retrying an agent sends its full task; an agent that cannot be spawned is shown as failed
 - Agent calls left unawaited when a run is aborted no longer raise an unhandled rejection
 

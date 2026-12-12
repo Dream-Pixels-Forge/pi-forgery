@@ -173,7 +173,18 @@ export function buildHostProxy(
         const raw = args.length === 1 ? args[0] : args;
         const { ok, args: vargs, error } = validateArgs(spec.schema, raw);
         if (!ok) {
-          throw new Error(`validation failed for ${ref}: ${error}`);
+          const message = `validation failed for ${ref}: ${error}`;
+          if (!dryRun && !signal.aborted) {
+            // Record it, so an invalid call nobody awaits is still visible.
+            const callId = `c${++callCounter}`;
+            try {
+              ctx.activity.beginCall(ctx.runId, callId, ref, {});
+              ctx.activity.finishCall(ctx.runId, callId, { success: false, error: message });
+            } catch {
+              /* run not started; skip bridging */
+            }
+          }
+          throw new Error(message);
         }
         const validatedArgs = vargs as Record<string, unknown>;
         // Dry-run: record the planned call but do not execute it.

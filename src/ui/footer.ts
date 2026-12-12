@@ -317,7 +317,7 @@ export class ForgeryFooter implements Component {
     const joinWithGap = (parts: string[]): string => parts.filter(Boolean).join("  ·  ");
 
     const all = joinWithGap([...left.map((s) => s.rendered), ...right.map((s) => s.rendered)].filter(Boolean));
-    if (vw(all) <= width || this.#lines === 1) {
+    if (vw(all) <= width) {
       return [fit(all, width)];
     }
 
