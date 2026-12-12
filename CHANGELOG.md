@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-12
+
 ### Added
 - Agent timeline in the `/forgery` dashboard (`w` key), showing when each agent ran (SG-28)
+- Agent controls in the `/forgery` dashboard: `s` stops, `r` retries and `/` filters agents (SG-29)
 
 ### Changed
 - `agents.maxConcurrent` in the config now sets how many agents run at once; it was always 4
 - Dashboard, widget and footer accuracy overhaul: one usage source, width-based columns, failures first, one keymap (goal 41)
+- The dashboard hides the turns and calls columns below 90 columns
+- Known Claude models show a readable name such as "Opus 5.5"; other models show their full id
 - Development dependencies updated to Pi 1.9.1
 
 ### Fixed
