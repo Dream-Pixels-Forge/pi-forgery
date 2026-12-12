@@ -31,7 +31,7 @@ import {
   renderStatus,
   runStopState,
   shortenCwd,
-  shortModel,
+  formatModel,
   statusGlyph,
   summarizeStatus,
   vw,
@@ -155,7 +155,7 @@ export class ForgeryFooter implements Component {
       render: () => {
         if (!model) return theme.fg("dim", "no-model");
         const meter = effortMeter(effort);
-        const text = meter ? `${shortModel(model)} ${meter}` : shortModel(model);
+        const text = meter ? `${formatModel(model)} ${meter}` : formatModel(model);
         return theme.fg("accent", text);
       },
     });
@@ -195,7 +195,7 @@ export class ForgeryFooter implements Component {
         const clamped = Math.max(0, Math.min(100, pct));
         const color =
           clamped >= CTX_ERROR_PCT ? "error" : clamped >= CTX_WARN_PCT ? "warning" : "muted";
-        const bar = this.#gauge(clamped, theme, 6);
+        const bar = this.#gauge(clamped, 6);
         let extra = `ctx ${bar}`;
         if (tokens !== null && tokensMax !== null) {
           extra += ` ${formatTokens(tokens)}/${formatTokens(tokensMax)}`;
@@ -292,10 +292,8 @@ export class ForgeryFooter implements Component {
           : summary.stop
             ? ` ${formatStopState(summary.stop)}`
             : ` ${target.status}`;
-        return theme.fg(
-          "text",
-          `${glyph} ${theme.bold(target.name)}${metrics ? ` · ${metrics}` : ""}${statusText}`,
-        );
+        // The glyph has its own colour, so colour the rest separately.
+        return `${glyph} ${theme.fg("text", `${theme.bold(target.name)}${metrics ? ` · ${metrics}` : ""}${statusText}`)}`;
       },
     });
 
@@ -319,7 +317,7 @@ export class ForgeryFooter implements Component {
     const joinWithGap = (parts: string[]): string => parts.filter(Boolean).join("  ·  ");
 
     const all = joinWithGap([...left.map((s) => s.rendered), ...right.map((s) => s.rendered)].filter(Boolean));
-    if (vw(all) <= width || this.#lines === 1) {
+    if (vw(all) <= width) {
       return [fit(all, width)];
     }
 
@@ -335,10 +333,11 @@ export class ForgeryFooter implements Component {
     // Still overflowing: keep alerts (priority 0), then add the remaining
     // segments most-important first (lowest number), skipping any that do
     // not fit. Original left/right order is preserved in the output.
+    const order = (s: { id: string }) => measured.findIndex((m) => m.id === s.id);
     const lineOf = (segsIn: typeof measured): string =>
       joinWithGap(
         [...segsIn]
-          .sort((a, b) => measured.indexOf(a) - measured.indexOf(b))
+          .sort((a, b) => order(a) - order(b))
           .filter((s) => s.rendered)
           .sort((a, b) => (a.align === b.align ? 0 : a.align === "left" ? -1 : 1))
           .map((s) => s.rendered),
@@ -349,19 +348,23 @@ export class ForgeryFooter implements Component {
       .sort((a, b) => a.priority - b.priority || measured.indexOf(a) - measured.indexOf(b));
     for (const seg of droppable) {
       const trial = [...kept, seg];
-      if (vw(lineOf(trial)) <= width) kept = trial;
+      if (vw(lineOf(trial)) <= width) {
+        kept = trial;
+      } else if (seg.id === "run" && seg.priority === 1) {
+        // A live or just-stopped run is shortened rather than dropped.
+        const room = width - (kept.length > 0 ? vw(lineOf(kept)) + vw(joinWithGap(["x", "x"])) - 2 : 0);
+        if (room >= seg.minWidth) kept = [...kept, { ...seg, rendered: fit(seg.rendered, room) }];
+      }
     }
     return [fit(lineOf(kept), width)];
   }
 
   /** Compact progress bar with thresholds: `ctx ▰▰▰▱ 72%`. */
-  #gauge(pct: number, theme: Theme, cells = 6): string {
+  #gauge(pct: number, cells = 6): string {
     const clamped = Math.max(0, Math.min(100, pct));
     const filled = Math.round((clamped / 100) * cells);
     const empty = cells - filled;
-    const color =
-      clamped >= CTX_ERROR_PCT ? "error" : clamped >= CTX_WARN_PCT ? "warning" : "muted";
-    return theme.fg(color, `[${"█".repeat(filled)}${"░".repeat(empty)}] ${formatPercent(clamped)}`);
+    return `[${"█".repeat(filled)}${"░".repeat(empty)}] ${formatPercent(clamped)}`;
   }
 
   /** Read live context usage, degrading on invalid context. */

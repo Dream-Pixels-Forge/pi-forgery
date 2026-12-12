@@ -45,6 +45,7 @@ export const KEYMAP: readonly KeyBinding[] = [
   { view: "activity", keys: ["end"], action: "bottom", label: "scroll to bottom" },
   { view: "activity", keys: ["t"], action: "relativeTime", label: "toggle relative time" },
   { view: "activity", keys: ["f"], action: "eventFilter", label: "cycle event filter" },
+  { view: "activity", keys: ["w"], action: "timeline", label: "toggle agent timeline" },
   // ── agent inspector drawer ──
   { view: "inspector", keys: ["up", "k"], action: "scrollUp", label: "scroll up", hint: "scroll", hintKeys: "↑↓" },
   { view: "inspector", keys: ["down", "j"], action: "scrollDown", label: "scroll down" },

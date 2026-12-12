@@ -2,3 +2,6 @@ allowBuilds:
   '@google/genai': false
   esbuild: false
   protobufjs: false
+# Pi pins minimatch 11.0.9 exactly (GHSA-3924-r96c-gp9w); drop this once Pi updates.
+overrides:
+  "@earendil-works/pi-coding-agent>minimatch": 11.0.12

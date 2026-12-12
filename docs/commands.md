@@ -26,6 +26,10 @@ All commands are prefixed with `/forgery`.
 | `ctrl+alt+f` | Open the dashboard |
 | `ctrl+alt+e` | Focus the activity widget (expand a participant) |
 
+### Dashboard keys
+
+Press `?` in the dashboard for the full list. `w` switches the agents pane between the table and a timeline that shows when each agent ran.
+
 ## Examples
 
 ```

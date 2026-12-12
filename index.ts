@@ -24,6 +24,7 @@ import { resolve as pathResolve, dirname as pathDirname } from "node:path";
 import { ForgeryActivityStore } from "./src/activity/store";
 import { distill } from "./src/activity/distill";
 import { AgentRunner } from "./src/agents/runner";
+import { loadConfig } from "./src/config";
 import { createCostManager, type CostManager } from "./src/agents/cost-manager";
 import { createForgeryExecTool, makeRegistry } from "./src/exec/tool";
 import { showImage, showVideo } from "./src/exec/display";
@@ -462,6 +463,7 @@ export default function forgery(pi: ExtensionAPI): void {
 
   // ── lifecycle ──────────────────────────────────────────────────────────
   pi.on("session_start", async (_event, ctx: ExtensionContext) => {
+    runner.setConcurrency(loadConfig(ctx.cwd).agents.maxConcurrent);
     if (autoPersistEnabled()) {
       try {
         const target = persistPath(ctx);

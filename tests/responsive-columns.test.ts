@@ -41,7 +41,8 @@ for (const w of WIDTHS) {
   test(`A8 widget shows the full elapsed time on agent rows @ ${w}`, () => {
     const rows = widget(w).filter((l) => /agent-\d/.test(l));
     assert.ok(rows.length > 0);
-    for (const r of rows) assert.ok(r.includes("<1s"), r);
+    // A queued agent has not run yet, so it has no time.
+    for (const r of rows) assert.ok(/\[q/.test(r) ? r.includes("—") : r.includes("<1s"), r);
   });
 }
 

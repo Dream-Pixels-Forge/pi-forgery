@@ -164,20 +164,30 @@ export function makeRegistry(
     const destructivePatterns = [
       /\brm\s/,           // rm command
       /\bsudo\s/,         // sudo command
-      /\bforce\s*[-_]?push/, // force push
+      /\bgit\b.*\bpush\b.*\s(--force|-f\b|\+\S)/, // force push
       /\bdd\s/,           // dd command
-      /\bmkfs\s/,         // mkfs command
+      /\bmkfs[.\s]/,      // mkfs command
       /\bfdisk\s/,        // fdisk command
       /\bparted\s/,       // parted command
-      /\b>:?\s*\/dev\//,  // writing to device files
-      /\b>\s*\/etc\//,    // writing to /etc
-      /\b>\s*\/usr\//,    // writing to /usr
-      /\b>\s*\/bin\//,    // writing to /bin
-      /\b>\s*\/sbin\//,   // writing to /sbin
+      />\s*\/dev\/(?!null\b|stdout\b|stderr\b|tty\b|fd\/)/, // writing to device files
+      />\s*\/etc\//,    // writing to /etc
+      />\s*\/usr\//,    // writing to /usr
+      />\s*\/bin\//,    // writing to /bin
+      />\s*\/sbin\//,   // writing to /sbin
       /\bchmod\s+-R\s/,   // recursive chmod
       /\bchown\s+-R\s/,   // recursive chown
     ];
     return destructivePatterns.some(pattern => pattern.test(command));
+  };
+
+  // Why the bash guardrail refuses `command`, or undefined when it may run.
+  const guardCommand = (command: string, confirm: unknown): string | undefined => {
+    const policy = config?.guardrails.bashPolicy ?? "off";
+    if (policy === "off" || !isDestructiveBashCommand(command)) return undefined;
+    if (policy === "block") return `bash command blocked by guardrails policy: ${command}`;
+    return confirm
+      ? undefined
+      : `bash command requires confirmation due to guardrails policy. Set confirm: true to proceed: ${command}`;
   };
 
   registry.register({
@@ -188,24 +198,8 @@ export function makeRegistry(
       if (!liveCtx) return { error: "no host context" };
       const command = String(args.command ?? "");
       
-      // Check if this is a destructive bash command
-      if (isDestructiveBashCommand(command)) {
-        const bashPolicy = config?.guardrails?.bashPolicy ?? "off";
-        
-        // Handle guardrail policies
-        if (bashPolicy === "block") {
-          return { error: `bash command blocked by guardrails policy: ${command}` };
-        }
-        
-        if (bashPolicy === "confirm") {
-          const confirm = Boolean(args.confirm);
-          if (!confirm) {
-            return { error: `bash command requires confirmation due to guardrails policy. Set confirm: true to proceed: ${command}` };
-          }
-        }
-        // If policy is "off" or confirm is true, proceed
-      }
-      
+      const refused = guardCommand(command, args.confirm);
+      if (refused) return { error: refused };
       return execViaHost("sh", ["-c", command], signal, liveCtx.cwd);
     },
   });
@@ -218,6 +212,8 @@ export function makeRegistry(
       if (!liveCtx) return { error: "no host context" };
       const command = String(args.command ?? "");
       const argsArr = Array.isArray(args.args) ? (args.args as unknown[]).map(String) : [];
+      const refused = guardCommand([command, ...argsArr].join(" "), args.confirm);
+      if (refused) return { error: refused };
       return execViaHost(command, argsArr, signal, liveCtx.cwd);
     },
   });
@@ -564,15 +560,8 @@ export function makeRegistry(
       if (agent) activity.addAgent(agent);
       const ok = result.status === "completed";
 
-      // Update activity with metrics
-      if (result.usage) {
-        const run = activity.get(hctx.runId);
-        if (run) {
-          if (!run.metrics) run.metrics = { toolCalls: 0, tokens: 0, cost: 0 };
-          run.metrics.toolCalls += 1;
-          run.metrics.tokens += result.usage.output ?? 0;
-        }
-      }
+      // Usage is already on the run: the enhanced runner records it through
+      // the cost manager. Adding it here would count tokens twice.
 
       return {
         value: {
@@ -1487,7 +1476,8 @@ export function createForgeryExecTool(
       // Build a merged signal that aborts on host abort OR deadline.
       // Reasons are recorded on the run so the UI can say why it stopped.
       const hostAbort = () => controlled.abort("aborted");
-      signal?.addEventListener("abort", hostAbort, { once: true });
+      if (signal?.aborted) hostAbort();
+      else signal?.addEventListener("abort", hostAbort, { once: true });
       let timer: NodeJS.Timeout | undefined;
       if (params.timeoutMs) {
         timer = setTimeout(() => controlled.abort("timeout"), params.timeoutMs);

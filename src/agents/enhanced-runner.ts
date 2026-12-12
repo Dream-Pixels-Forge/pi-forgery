@@ -1113,6 +1113,7 @@ export class EnhancedAgentRunner {
         systemPrompt,
         name: req.name ?? `enhanced-${req.template ?? "general"}`,
         parentId: req.parentId,
+        runId: req.parentRunId,
       }, req.signal);
 
       // Record cost if usage available
@@ -1136,6 +1137,9 @@ export class EnhancedAgentRunner {
           phase: req.template,
         });
       }
+
+      // Stopped on purpose (abort or user stop): not a failure, never retried.
+      if (baseResult.status === "stopped") return { ...baseResult, attempts };
 
       lastOutput = baseResult.text;
 
@@ -1179,12 +1183,6 @@ export class EnhancedAgentRunner {
 
       // Prepare feedback for next attempt
       lastFeedback = this.#buildFeedback(validationErrors, qualityGateFailures, req.outputSchema);
-      
-      // Log retry
-      console.log(`[EnhancedAgent] Attempt ${attempts} failed, retrying...`, {
-        validationErrors,
-        qualityGateFailures,
-      });
     }
 
     // All retries exhausted

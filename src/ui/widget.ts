@@ -24,6 +24,8 @@ import {
   formatCost,
   formatDuration,
   formatTokens,
+  agentStatusCounts,
+  runUsage,
   oneLine,
   panel,
   progressBar,
@@ -419,16 +421,13 @@ export class ForgeryWidget implements Component, Focusable {
     const lines: string[] = [];
     const agents = snap.agents.filter((a) => a.runId === run.id);
     const subgoals = run.subgoals ?? [];
-    const completedAgents = agents.filter((a) => a.status === "completed").length;
-    const failedAgents = agents.filter(
-      (a) => a.status === "failed" || a.status === "stopped" || a.status === "timed_out",
-    ).length;
-    const runningAgents = agents.filter((a) => a.status === "running").length;
+    const chips = agentStatusCounts(agents).map(({ status, count }) => `${count}${statusGlyph(status)}`).join(" ");
+    const usage = runUsage(run, snap.agents);
     const completedSubgoals = subgoals.filter((s) => s.status === "completed").length;
     // (finishedAt ?? startedAt) - startedAt: wall time of the run.
     const duration = (run.finishedAt ?? run.startedAt) - run.startedAt;
     const durStr = formatDuration(duration);
-    const costStr = formatCost(run.metrics?.cost);
+    const costStr = usage.cost ? formatCost(usage.cost) : "";
 
     // Aborted runs say how they are winding down (goal 41 C1).
     const stop = runStopState(run, snap.agents);
@@ -442,7 +441,7 @@ export class ForgeryWidget implements Component, Focusable {
     bodyLines.push(
       theme.fg(
         "muted",
-        `${agents.length} agents · ${completedAgents}✓ ${failedAgents}✗ ${runningAgents}⠹ · subgoals ${completedSubgoals}/${subgoals.length} · ${formatTokens(snap.activeTotals?.tokens ?? 0)}`,
+        `${agents.length} ${agents.length === 1 ? "agent" : "agents"}${chips ? ` (${chips})` : ""} · subgoals ${completedSubgoals}/${subgoals.length} · ${formatTokens(usage.tokens ?? 0)} tok`,
       ),
     );
 

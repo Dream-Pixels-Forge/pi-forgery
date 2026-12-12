@@ -182,6 +182,10 @@ export interface ForgeryAgentRecord {
   startedAt: number;
   updatedAt: number;
   finishedAt?: number;
+  /** The agent was told to stop but its process has not exited yet. */
+  exiting?: boolean;
+  /** Stopped while still queued: no process was ever started. */
+  neverStarted?: boolean;
 }
 
 /** Lifecycle status of a subgoal within a goal/run. */
