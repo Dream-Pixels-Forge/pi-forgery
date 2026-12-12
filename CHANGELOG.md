@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - `agents.maxConcurrent` in the config now sets how many agents run at once; it was always 4
 - Dashboard, widget and footer accuracy overhaul: one usage source, width-based columns, failures first, one keymap (goal 41)
-- Development dependencies updated to Pi 1.10
+- Development dependencies updated to Pi 1.9.1
 
 ### Fixed
 - Agents run in parallel up to the limit instead of one at a time
