@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dashboard frame and time column stay intact on narrow terminals
 - Costs under one cent are no longer cut off, and a narrow footer shortens the active run instead of dropping it
 - Project config can set a value back to its default; invalid values keep the global setting; guardrails can only be tightened
+- The bash guardrail also covers `pi.exec`, `git push --force`, `mkfs.*` and redirects into system folders
 - Retrying an agent sends its full task; an agent that cannot be spawned is shown as failed
 - Agent calls left unawaited when a run is aborted no longer raise an unhandled rejection
 

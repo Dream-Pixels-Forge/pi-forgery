@@ -164,20 +164,30 @@ export function makeRegistry(
     const destructivePatterns = [
       /\brm\s/,           // rm command
       /\bsudo\s/,         // sudo command
-      /\bforce\s*[-_]?push/, // force push
+      /\bgit\b.*\bpush\b.*\s(--force|-f\b|\+\S)/, // force push
       /\bdd\s/,           // dd command
-      /\bmkfs\s/,         // mkfs command
+      /\bmkfs[.\s]/,      // mkfs command
       /\bfdisk\s/,        // fdisk command
       /\bparted\s/,       // parted command
-      /\b>:?\s*\/dev\//,  // writing to device files
-      /\b>\s*\/etc\//,    // writing to /etc
-      /\b>\s*\/usr\//,    // writing to /usr
-      /\b>\s*\/bin\//,    // writing to /bin
-      /\b>\s*\/sbin\//,   // writing to /sbin
+      />\s*\/dev\/(?!null\b|stdout\b|stderr\b|tty\b|fd\/)/, // writing to device files
+      />\s*\/etc\//,    // writing to /etc
+      />\s*\/usr\//,    // writing to /usr
+      />\s*\/bin\//,    // writing to /bin
+      />\s*\/sbin\//,   // writing to /sbin
       /\bchmod\s+-R\s/,   // recursive chmod
       /\bchown\s+-R\s/,   // recursive chown
     ];
     return destructivePatterns.some(pattern => pattern.test(command));
+  };
+
+  // Why the bash guardrail refuses `command`, or undefined when it may run.
+  const guardCommand = (command: string, confirm: unknown): string | undefined => {
+    const policy = config?.guardrails.bashPolicy ?? "off";
+    if (policy === "off" || !isDestructiveBashCommand(command)) return undefined;
+    if (policy === "block") return `bash command blocked by guardrails policy: ${command}`;
+    return confirm
+      ? undefined
+      : `bash command requires confirmation due to guardrails policy. Set confirm: true to proceed: ${command}`;
   };
 
   registry.register({
@@ -188,24 +198,8 @@ export function makeRegistry(
       if (!liveCtx) return { error: "no host context" };
       const command = String(args.command ?? "");
       
-      // Check if this is a destructive bash command
-      if (isDestructiveBashCommand(command)) {
-        const bashPolicy = config?.guardrails?.bashPolicy ?? "off";
-        
-        // Handle guardrail policies
-        if (bashPolicy === "block") {
-          return { error: `bash command blocked by guardrails policy: ${command}` };
-        }
-        
-        if (bashPolicy === "confirm") {
-          const confirm = Boolean(args.confirm);
-          if (!confirm) {
-            return { error: `bash command requires confirmation due to guardrails policy. Set confirm: true to proceed: ${command}` };
-          }
-        }
-        // If policy is "off" or confirm is true, proceed
-      }
-      
+      const refused = guardCommand(command, args.confirm);
+      if (refused) return { error: refused };
       return execViaHost("sh", ["-c", command], signal, liveCtx.cwd);
     },
   });
@@ -218,6 +212,8 @@ export function makeRegistry(
       if (!liveCtx) return { error: "no host context" };
       const command = String(args.command ?? "");
       const argsArr = Array.isArray(args.args) ? (args.args as unknown[]).map(String) : [];
+      const refused = guardCommand([command, ...argsArr].join(" "), args.confirm);
+      if (refused) return { error: refused };
       return execViaHost(command, argsArr, signal, liveCtx.cwd);
     },
   });

@@ -282,3 +282,34 @@ test("an invalid host call is recorded on the run even when nobody awaits it", a
   assert.equal(call?.status, "failed");
   assert.match(call?.error ?? "", /missing required field "path"/);
 });
+
+test("the bash guardrail covers pi.exec and the documented destructive commands", async () => {
+  const cwd = join(ROOT, "guard");
+  mkdirSync(join(cwd, ".pi"), { recursive: true });
+  const victim = join(cwd, "victim");
+  const call = (ref: string, args: Record<string, unknown>) => {
+    const store = new ForgeryActivityStore();
+    return makeRegistry(new AgentRunner(), store, { cwd } as never)
+      .get(ref)!.execute(args, { runId: "r", activity: store, cwd }, new AbortController().signal);
+  };
+  const policy = (bashPolicy: string) =>
+    writeFileSync(join(cwd, ".pi", "forgery.json"), JSON.stringify({ guardrails: { bashPolicy } }));
+  writeFileSync(victim, "x");
+
+  policy("block");
+  for (const args of [
+    { command: "rm", args: ["-rf", victim] }, { command: "/bin/rm", args: [victim] },
+    { command: "sh", args: ["-c", `rm ${victim}`] },
+  ]) assert.match((await call("pi.exec", args)).error ?? "", /blocked by guardrails/);
+  assert.ok(existsSync(victim));
+  // `false &&` keeps these harmless should the guard ever miss one.
+  for (const command of ["git push --force", "git push -f origin x", "git push origin +main", "mkfs.ext4 /x", "echo x > /etc/y", "echo x >> /usr/y"])
+    assert.match((await call("pi.bash", { command: `false && ${command}` })).error ?? "", /blocked by guardrails/, command);
+  for (const command of ["echo ok 2>/dev/null", "echo ok > /dev/null", "echo git push origin my-feature"])
+    assert.equal((await call("pi.bash", { command })).error, undefined, command);
+
+  policy("confirm");
+  assert.match((await call("pi.exec", { command: "rm", args: [victim] })).error ?? "", /requires confirmation/);
+  assert.equal((await call("pi.exec", { command: "rm", args: [victim], confirm: true })).error, undefined);
+  assert.ok(!existsSync(victim));
+});
