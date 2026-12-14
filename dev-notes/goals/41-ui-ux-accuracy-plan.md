@@ -1,6 +1,6 @@
 # Goal 41 — UI/UX accuracy & display plan
 
-Status: IMPLEMENTED. First goal-met audit (2026-12-12, f87d04e): NOT-MET. Findings fixed in PR #45; second independent audit (PR #46, 5d643a5): MET, minor findings fixed in the same PR (`tests/audit-46-followups.test.ts`). Checked in a live Pi session at 40/80/120 columns through text captures; screenshots by a person not done. Evidence: golden renders in `tests/fixtures/ui/`.
+Status: IMPLEMENTED. First goal-met audit (2026-12-12, f87d04e): NOT-MET. Findings fixed in PR #45; second independent audit (PR #46, 5d643a5): MET, minor findings fixed in the same PR (`tests/audit-46-followups.test.ts`). Checked in a live Pi session at 40/80/120 columns through text captures. Renderer captures with three parallel agents at 80/120 columns are committed under `dev-notes/evidence/goal-41/` (frame invariant asserted, not a live TUI screenshot); the by-eye sign-off of the `D` gate is still a human task. Evidence: golden renders in `tests/fixtures/ui/`.
 Rule for every item: write/update the golden or unit test first (RED), then fix.
 
 ## A. Display defects (visible today in goldens)
