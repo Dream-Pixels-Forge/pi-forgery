@@ -1,5 +1,10 @@
 # HANDOFF — pi-forgery Extension
 
+> **Historical record.** Written before goal 16 moved the extension to the
+> repository root. Paths below use the old `extensions/forgery/` layout; the
+> extension now lives at `index.ts`, `src/`, and `tests/` at the repo root.
+> For the current layout see `CONTEXT.md`.
+
 **Session**: Implemented all 5 next features for pi-forgery
 **Date**: 2026-11-01
 **Status**: ✅ All tests passing (156/156), build ✅, typecheck ✅
