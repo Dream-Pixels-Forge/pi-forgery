@@ -7,6 +7,10 @@ on:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Creating a GitHub Release needs a write-scoped token. The repo default is
+    # read-only, so scope it here instead of widening the default for every job.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
