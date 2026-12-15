@@ -5,7 +5,7 @@ All notable changes to pi-forgery are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.3] — 2026-12-15
 
 ### Fixed
 - `npm run build` now produces a single-file esbuild ESM bundle at `dist/index.js` with NodeNext extension resolution, so the dist bundle is directly importable under plain Node (previously `tsc` emitted one file per module with extensionless imports and a flat layout that Node ESM could not resolve; the extension only worked through Pi's jiti loader)
