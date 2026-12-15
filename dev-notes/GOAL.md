@@ -17,7 +17,7 @@ to boot.
 
 - [x] Gate 1 (typecheck): `npx tsc --noEmit` passes on the extension.
 - [x] Gate 2 (tests): full unit suite green (store, snapshot, format, exec-tool contract, agent runner, footer/widget renderers).
-- [x] Gate 3 (build): `npm run build` produces a clean `dist/` bundle that Pi can load.
+- [x] Gate 3 (build): `npm run build` produces a clean `dist/` bundle that Pi can load (single-file esbuild ESM bundle at `dist/index.js`; Node builtins and external packages stay external).
 - [x] Gate 4 (install): `pi install <path>` or `pi -e` reports the extension loads with no errors and registers `forgery_exec`, `/forgery`, the widget, and the footer.
 - [x] Gate 5 (honesty): every value rendered in the footer/widget/dashboard comes from the activity store or the live `ctx` — no fabricated telemetry.
 
