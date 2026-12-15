@@ -399,12 +399,18 @@ export function agentRowCols(
   const tokensW = 6;
   const timeW  = 6;
   const gap = 1;
+  /** Turns/calls are not worth truncating the activity to a stub (goal 41
+   *  follow-up). Below this much room they are dropped first, like the
+   *  dashboard drops them under 90 columns. 14 leaves two short words plus an
+   *  ellipsis on a 40-column terminal. */
+  const MIN_ACTIVITY_W = 14;
 
   const tryCols = (
     keepTime: boolean,
     keepTokens: boolean,
     keepCalls: boolean,
     keepToolCalls: boolean,
+    minActivity = MIN_ACTIVITY_W,
   ): string | null => {
     const cells: Array<{ text: string; width: number; align?: "left" | "right" }> = [
       { text: glyph, width: glyphW },
@@ -418,18 +424,22 @@ export function agentRowCols(
     const fixedWidth =
       cells.reduce((s, c) => s + c.width, 0) + gap * Math.max(0, cells.length - 1);
     // The row is prefixed with "<gutter> " (2 cols), so budget = width - 2.
-    const activityW = width - 2 - fixedWidth;
-    if (activityW < 4) return null;
+    // `fixedWidth` already counts the activity placeholder (1 col); replacing it
+    // must not lose that column, or every row ends one cell early.
+    const activityW = width - 1 - fixedWidth;
+    if (activityW < minActivity) return null;
     cells[2].width = activityW;
     return cols(cells, gap);
   };
 
   const row =
-    // Drop low-value columns first; elapsed time is kept the longest.
+    // Drop low-value columns first; elapsed time is kept the longest. Rows that
+    // still carry turns/calls need enough room for readable activity, otherwise
+    // those two columns go instead (goal 41 follow-up).
     tryCols(true,  true,  true,  true)  ??
     tryCols(true,  false, true,  true)  ??
     tryCols(true,  false, false, true)  ??
-    tryCols(true,  false, false, false) ??
+    tryCols(true,  false, false, false, 4) ??
     tryCols(false, false, false, false) ??
     cols([{ text: glyph, width: glyphW }, { text: muted(rawName), width: nameW }], gap);
 
