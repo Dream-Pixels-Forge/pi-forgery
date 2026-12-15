@@ -45,6 +45,21 @@ export const FORGERY_WIDGET_FOCUS_HINT = "focus + expand participant";
 export const FORGERY_WIDGET_ACTIVITY_ROWS = 12;
 
 /**
+ * The store names runs "forgery" unless the caller passes a `display.name`.
+ * Rendering that name next to the product title reads "forgery forgery", so
+ * the default run is presented as "forgery workers" instead.
+ */
+export function isDefaultRunName(name: string | undefined): boolean {
+  const trimmed = (name ?? "").trim();
+  return trimmed.length === 0 || trimmed.toLowerCase() === "forgery";
+}
+
+/** Run name as shown after the product title ("workers" for the default). */
+export function runNameLabel(name: string | undefined): string {
+  return isDefaultRunName(name) ? "workers" : (name ?? "").trim();
+}
+
+/**
  * Rows the expanded activity pane may use, bounded to half the terminal.
  */
 const WIDGET_TERMINAL_ROW_SHARE = 0.5;
@@ -113,8 +128,16 @@ export class ForgeryWidget implements Component, Focusable {
     this.clock = clock;
   }
 
+  /** Whether the widget will paint on the next render. */
+  get visible(): boolean {
+    return this.#visible;
+  }
+
   /** Show/hide the widget without mounting/unmounting (SG-21). */
   setVisible(v: boolean): void {
+    // Hiding must repaint too: the TUI otherwise keeps the last drawn frame
+    // (the finished-run card would linger on screen forever).
+    if (this.#visible !== v) this.#dirty = true;
     this.#visible = v;
     if (v) this.#dirty = true;
   }
@@ -402,8 +425,11 @@ export class ForgeryWidget implements Component, Focusable {
     if (recent) {
       const glyph = colorStatus(theme, recent.status);
       const detail = recent.error ? ` ${safeText(truncate(recent.error, 30))}` : "";
+      const label = isDefaultRunName(recent.name)
+        ? `forgery workers · ${recent.status}`
+        : `forgery · ${recent.name} · ${recent.status}`;
       return fit(
-        ` ${glyph} ${theme.fg("muted", `forgery · ${recent.name} · ${recent.status}`)}${detail}`,
+        ` ${glyph} ${theme.fg("muted", label)}${detail}`,
         width,
       );
     }
@@ -435,7 +461,8 @@ export class ForgeryWidget implements Component, Focusable {
       ? theme.fg(stop.exiting > 0 ? "warning" : "muted", statusGlyph("stopped"))
       : colorStatus(theme, run.status);
     const statusStr = theme.fg("dim", stop ? formatStopState(stop) : run.status);
-    const title = ` ${glyph} ${theme.fg("text", theme.bold(run.name))} ${statusStr} · ${durStr}${costStr ? ` · ${costStr}` : ""}`;
+    const titleName = isDefaultRunName(run.name) ? "forgery workers" : run.name;
+    const title = ` ${glyph} ${theme.fg("text", theme.bold(titleName))} ${statusStr} · ${durStr}${costStr ? ` · ${costStr}` : ""}`;
 
     const bodyLines: string[] = [];
     bodyLines.push(
@@ -444,6 +471,7 @@ export class ForgeryWidget implements Component, Focusable {
         `${agents.length} ${agents.length === 1 ? "agent" : "agents"}${chips ? ` (${chips})` : ""} · subgoals ${completedSubgoals}/${subgoals.length} · ${formatTokens(usage.tokens ?? 0)} tok`,
       ),
     );
+    lines.push(...bodyLines);
 
     // On failure, show the first failing agent/subgoal and error.
     if (run.status === "failed" || run.status === "cancelled") {
@@ -500,7 +528,7 @@ export class ForgeryWidget implements Component, Focusable {
     const metrics = formatStatusMetrics(summarizeStatus(snap, () => snap.now));
     // Animated spinner while working; colored accent so "running" stands out.
     const glyph = renderStatus(theme, "running", frame, this.#animations);
-    const line = ` ${glyph} ${theme.fg("text", theme.bold("forgery"))} ${theme.fg("muted", active.name)}${metrics ? ` · ${metrics}` : ""}`;
+    const line = ` ${glyph} ${theme.fg("text", theme.bold("forgery"))} ${theme.fg("muted", runNameLabel(active.name))}${metrics ? ` · ${metrics}` : ""}`;
     return fit(line, width);
   }
 

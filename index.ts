@@ -463,7 +463,18 @@ export default function forgery(pi: ExtensionAPI): void {
 
   // ── lifecycle ──────────────────────────────────────────────────────────
   pi.on("session_start", async (_event, ctx: ExtensionContext) => {
-    runner.setConcurrency(loadConfig(ctx.cwd).agents.maxConcurrent);
+    const config = loadConfig(ctx.cwd);
+    runner.setConcurrency(config.agents.maxConcurrent);
+    // Apply the user's UI settings before the widget/footer mount.
+    ui.configure({
+      widget: config.ui.widget,
+      footer: config.ui.footer,
+      maxRows: config.ui.maxRows,
+      retainMs: config.ui.retainMs,
+      animations: config.ui.animations,
+      lines: config.ui.lines,
+      compactMax: config.ui.compactMax,
+    });
     if (autoPersistEnabled()) {
       try {
         const target = persistPath(ctx);

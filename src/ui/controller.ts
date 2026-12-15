@@ -115,6 +115,19 @@ export class ForgeryUiController {
     };
   }
 
+  /** Apply UI settings (e.g. from config) before the surfaces mount. */
+  configure(options: ForgeryUiOptions): void {
+    if (this.started) return; // widget/footer already mounted with the old options
+    const merged: Required<ForgeryUiOptions> = { ...this.options };
+    for (const key of Object.keys(options) as Array<keyof ForgeryUiOptions>) {
+      const value = options[key];
+      if (value !== undefined) {
+        (merged as Record<string, unknown>)[key] = value;
+      }
+    }
+    this.options = merged;
+  }
+
   /** Start the UI: subscribe + mount widget/footer. Idempotent. */
   start(ctx: ExtensionContext): void {
     // Always take the newest context: Pi invalidates the previous one on
@@ -233,8 +246,11 @@ export class ForgeryUiController {
   #tick(): void {
     if (!this.ui || !this.started) return;
     const snap = this.store.snapshot();
-    // Only poll while something is actually running: that is the only case
-    // where a readout can change without Pi rendering on its own.
+    // Visibility has to be re-evaluated even when nothing is running:
+    // otherwise the finished-run card never leaves after its retention
+    // window expires (there are no store events left to trigger a refresh).
+    this.#syncWidget(snap);
+    // Only poll the live readouts while something is actually running.
     const live =
       snap.runs.some((r) => r.status === "running") ||
       snap.agents.some((a) => a.status === "running") ||
@@ -244,8 +260,6 @@ export class ForgeryUiController {
     if (!live) return;
     this.#checkBudgets(snap);
     this.ui.setStatus(STATUS_KEY, this.#statusString(snap) || undefined);
-    // Re-sync the widget so elapsed times keep ticking for quiet agents (B5).
-    this.#syncWidget(snap);
   }
 
   /**
@@ -426,9 +440,11 @@ export class ForgeryUiController {
     // again after the initial mount — toggling it caused flicker and lost
     // focus/selection state.
     const shouldShow = this.widget.shouldShow(snap, this.options.retainMs);
+    const visibilityChanged = this.widget.visible !== shouldShow;
     this.widget.setVisible(shouldShow);
     this.widget.update(snap);
-    if (this.widget.dirty) this.#tui()?.requestRender();
+    // A hide/show must repaint even when the content itself did not change.
+    if (visibilityChanged || this.widget.dirty) this.#tui()?.requestRender();
   }
 
   #statusString(snap: ForgerySnapshot): string {

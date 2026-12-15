@@ -26,7 +26,7 @@ import {
 import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import { ForgeryActivityStore } from "../activity/store";
 import { distill } from "../activity/distill";
-import type { ForgerySubgoalStatus } from "../activity/types";
+import type { ForgeryRunDisplay, ForgerySubgoalStatus } from "../activity/types";
 import { AgentRunner } from "../agents/runner";
 import {
   EnhancedAgentRunner,
@@ -689,6 +689,9 @@ export function makeRegistry(
           text: r.text,
           attempts: r.attempts,
           structuredOutput: r.structuredOutput,
+          error: r.error,
+          validationErrors: r.validationErrors,
+          qualityGateFailures: r.qualityGateFailures,
         })),
         preview: `parallel: ${results.length} agents, ${results.filter(r => r.status === "completed").length} completed`,
       };
@@ -733,6 +736,9 @@ export function makeRegistry(
           text: r.text,
           attempts: r.attempts,
           structuredOutput: r.structuredOutput,
+          error: r.error,
+          validationErrors: r.validationErrors,
+          qualityGateFailures: r.qualityGateFailures,
         })),
         preview: `pipeline: ${results.length} steps, ${results.filter(r => r.status === "completed").length} completed`,
       };
@@ -1420,7 +1426,7 @@ function findFiles(base: string, pattern: string): string[] {
 const PARAMS = Type.Object({
   code: Type.String({
     description:
-      "TypeScript program body that composes host tools. May call `pi.read`, `pi.bash`, `pi.edit`, `pi.write`, `pi.find`, `pi.grep`, `pi.ls`, `pi.exec`, `agents.run`, `agents.list`, `agents.stop`. Independent calls run in parallel with `Promise.all`. Return the value the model should see. Top-level await is allowed.",
+      "TypeScript program body that composes host tools. May call `pi.read`, `pi.bash`, `pi.edit`, `pi.write`, `pi.find`, `pi.grep`, `pi.ls`, `pi.exec`, `agents.run`, `agents.runEnhanced`, specialist agents (`agents.coder`, `agents.researcher`, `agents.reviewer`, `agents.planner`, `agents.tester`, `agents.documenter`, `agents.debugger`, `agents.architect`, `agents.security`, `agents.design`, `agents.git`, `agents.sniper`, `agents.teammate`), `agents.runParallel`, `agents.runPipeline`, `agents.list`, `agents.stop`. Independent calls run in parallel with `Promise.all`. Return the value the model should see. Top-level await is allowed.",
     minLength: 1,
   }),
   display: Type.Optional(
@@ -1454,6 +1460,8 @@ export function createForgeryExecTool(
       "Use forgery_exec when you need to orchestrate multiple tools or spawn agents.",
       "Independent host calls run in parallel: `await Promise.all([...])` for fan-out.",
       "Each `pi.*` call is validated and recorded; `agents.run` spawns a one-shot Pi subprocess.",
+      "For two or more specialist one-shot agents, prefer `agents.runParallel({ agents: [{ ref: \"agents.coder\", task }] })`; use `agents.runPipeline({ steps: [...] })` when each step needs the previous result.",
+      "Pass `display: { name: \"short-run-name\" }` so the live widget and dashboard show a meaningful title instead of the default.",
       "Return a JSON-serializable value — the model receives it verbatim.",
     ],
     parameters: PARAMS,
@@ -1471,7 +1479,12 @@ export function createForgeryExecTool(
       const controlled = new AbortController();
       const unregisterBudget = costManager.onBudgetExceeded(runId, () => controlled.abort("budget exceeded"));
       const registry = makeRegistry(runner, activity, liveCtx, costManager);
-      const hctx: HostExecCtx = { runId, activity, cwd: ctx.cwd };
+      const hctx: HostExecCtx = {
+        runId,
+        activity,
+        cwd: ctx.cwd,
+        display: params.display as ForgeryRunDisplay | undefined,
+      };
 
       // Build a merged signal that aborts on host abort OR deadline.
       // Reasons are recorded on the run so the UI can say why it stopped.

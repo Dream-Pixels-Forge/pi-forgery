@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The activity widget now hides after a finished run's retention window instead of staying on screen forever: the heartbeat re-evaluates visibility while idle, and a hide/show repaints the TUI
+- `forgery_exec` now forwards `display: { name, description }` to the activity store, so a run gets its requested title instead of always showing the default
+- UI settings from config (`widget`, `footer`, `maxRows`, `retainMs`, `animations`, `lines`, `compactMax`) are applied at session start; previously they were ignored. Set `ui.retainMs: 0` to hide the widget as soon as a run ends
+- `agents.runParallel` (and the other enhanced agents) now return the id the runner actually registered, so each worker reaches the activity store and shows up in the widget/dashboard — including failed and aborted attempts
+- Parallel and pipeline results include each worker's error and gate failures, so a failed worker is diagnosable instead of just `status: "failed"`
+- The activity widget shows `forgery workers` for a default-named run instead of repeating the product name as `forgery forgery`; custom run names are unchanged
+
+### Changed
+- Specialist workers are labelled by their template (`coder`, `reviewer`, …) rather than `enhanced-coder`
+- The `forgery_exec` tool description and prompt guidelines now list the specialist refs, `agents.runParallel`/`agents.runPipeline`, and the `display` parameter
+
 ## [0.5.1] — 2026-12-15
 
 ### Fixed
