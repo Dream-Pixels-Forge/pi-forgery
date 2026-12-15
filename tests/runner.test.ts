@@ -83,6 +83,27 @@ test("parser rejects usage-only output and ignores non-JSON noise", () => {
   assert.equal(parsePiPrintJsonl("not json\n"), undefined);
 });
 
+test("parser records the assistant stopReason when Pi reports one", () => {
+  const stdout = JSON.stringify({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "Done" }], stopReason: "stop", usage: usage() },
+  });
+  const parsed = parsePiPrintJsonl(stdout);
+  assert.equal(parsed?.text, "Done");
+  assert.equal(parsed?.stopReason, "stop");
+});
+
+test("parser omits stopReason when Pi does not report one", () => {
+  const stdout = JSON.stringify({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "Done" }], usage: usage() },
+  });
+  const parsed = parsePiPrintJsonl(stdout);
+  assert.equal(parsed?.text, "Done");
+  assert.equal(parsed?.stopReason, undefined);
+  assert.ok(!("stopReason" in (parsed as object)), "no empty stopReason key");
+});
+
 test("fake Pi CLI runs in JSON mode and returns final text and usage", async () => {
   const { binary, argsPath } = fakePi("json-success", [
     { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Real answer" }], usage: usage() } },

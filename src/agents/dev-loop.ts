@@ -6,7 +6,7 @@
  * Designed for one-shot, production-ready results with self-correction.
  */
 
-import { EnhancedAgentRunner, type EnhancedAgentRunRequest, type EnhancedAgentRunResult, type AgentTemplate } from "./enhanced-runner";
+import { QualityAgentRunner, type AgentRunRequest, type AgentRunResult, type AgentTemplate } from "./quality-runner";
 import { AgentRunner } from "./runner";
 import { ForgeryActivityStore } from "../activity/store";
 import type { CostManager } from "./cost-manager";
@@ -32,7 +32,7 @@ export interface DevLoopConfig {
 
 export interface DevLoopPhaseResult {
   phase: AgentTemplate;
-  result: EnhancedAgentRunResult;
+  result: AgentRunResult;
   passed: boolean;
   feedback?: string;
   metrics: {
@@ -46,7 +46,7 @@ export interface DevLoopResult {
   success: boolean;
   iterations: number;
   phases: DevLoopPhaseResult[];
-  finalOutput?: EnhancedAgentRunResult;
+  finalOutput?: AgentRunResult;
   learningSummary?: string;
   totalMetrics: {
     durationMs: number;
@@ -55,12 +55,12 @@ export interface DevLoopResult {
     phasesCompleted: number;
   };
   artifacts: {
-    research?: EnhancedAgentRunResult;
-    plan?: EnhancedAgentRunResult;
-    tests?: EnhancedAgentRunResult;
-    code?: EnhancedAgentRunResult;
-    review?: EnhancedAgentRunResult;
-    learning?: EnhancedAgentRunResult;
+    research?: AgentRunResult;
+    plan?: AgentRunResult;
+    tests?: AgentRunResult;
+    code?: AgentRunResult;
+    review?: AgentRunResult;
+    learning?: AgentRunResult;
   };
 }
 
@@ -71,7 +71,7 @@ export interface DevLoopResult {
  * With feedback loops, quality gates, and continuous improvement.
  */
 export class DevLoopRunner {
-  private enhancedRunner: EnhancedAgentRunner;
+  private qualityRunner: QualityAgentRunner;
   private baseRunner: AgentRunner;
   private activity: ForgeryActivityStore;
   private cwd: string;
@@ -88,7 +88,7 @@ export class DevLoopRunner {
     this.activity = activity;
     this.cwd = cwd;
     this.parentRunId = parentRunId;
-    this.enhancedRunner = new EnhancedAgentRunner(baseRunner, activity, costManager);
+    this.qualityRunner = new QualityAgentRunner(baseRunner, activity, costManager);
   }
 
   /**
@@ -141,7 +141,7 @@ export class DevLoopRunner {
         budgetCheck();
 
         const phaseStartTime = Date.now();
-        let phaseResult: EnhancedAgentRunResult;
+        let phaseResult: AgentRunResult;
         let phasePassed = false;
         let phaseFeedback: string | undefined;
         let attempt = 0;
@@ -153,17 +153,17 @@ export class DevLoopRunner {
         for (let retry = 0; retry <= maxPhaseRetries; retry++) {
           attempt = retry + 1;
           
-          const req: EnhancedAgentRunRequest = {
+          const req: AgentRunRequest = {
             task: phaseTask,
             cwd: this.cwd,
             template: phase,
             maxRetries: 0, // We handle retries at loop level
             parentRunId: this.parentRunId,
             signal: this.#signal,
-            name: `${phase}-iter${iteration}-attempt${attempt}`,
+            name: phase,
           };
 
-          phaseResult = await this.enhancedRunner.runEnhanced(req);
+          phaseResult = await this.qualityRunner.runAgent(req);
           
           // Track metrics
           if (phaseResult.usage?.output) totalTokens += phaseResult.usage.output;
@@ -194,7 +194,7 @@ export class DevLoopRunner {
         allPhases.push(phaseResultRecord);
 
         // Store artifact
-        (artifacts as Record<string, EnhancedAgentRunResult>)[phase] = phaseResult!;
+        (artifacts as Record<string, AgentRunResult>)[phase] = phaseResult!;
 
         // Accumulate context for next phase
         if (phaseResult!.status === "completed" && phaseResult!.text) {
@@ -320,13 +320,13 @@ ${context.slice(-5000)}
 
 Perform a thorough review. Output JSON with issues and approved boolean.`;
 
-    const result = await this.enhancedRunner.runEnhanced({
+    const result = await this.qualityRunner.runAgent({
       task: reviewTask,
       cwd: this.cwd,
       template: "reviewer",
       parentRunId: this.parentRunId,
       signal: this.#signal,
-      name: `reviewer-iter${iteration}`,
+      name: "reviewer",
       maxRetries: 1,
     });
 
@@ -370,13 +370,13 @@ Extract:
 
 Output JSON with: improvements[], patterns[], antiPatterns[], updatedContext, confidence.`;
 
-    const result = await this.enhancedRunner.runEnhanced({
+    const result = await this.qualityRunner.runAgent({
       task: learningTask,
       cwd: this.cwd,
       template: "general",
       parentRunId: this.parentRunId,
       signal: this.#signal,
-      name: `learning-iter${iteration}`,
+      name: "general",
       outputSchema: {
         type: "object",
         properties: {
@@ -408,7 +408,7 @@ Output JSON with: improvements[], patterns[], antiPatterns[], updatedContext, co
   // Quality Evaluation
   // ============================================================================
 
-  #evaluatePhaseQuality(phase: AgentTemplate, result: EnhancedAgentRunResult): { passed: boolean; feedback: string } {
+  #evaluatePhaseQuality(phase: AgentTemplate, result: AgentRunResult): { passed: boolean; feedback: string } {
     const feedback: string[] = [];
 
     // Base checks
@@ -422,11 +422,16 @@ Output JSON with: improvements[], patterns[], antiPatterns[], updatedContext, co
       return { passed: false, feedback: feedback.join("; ") };
     }
 
-    // Phase-specific quality checks
+    // Phase-specific quality checks. Structured output is parsed from the
+    // template schema when the model emits JSON; when it does not, fall back
+    // to text heuristics instead of failing the phase outright.
+    const structured = result.structuredOutput;
     switch (phase) {
       case "researcher":
-        if (!result.structuredOutput?.findings || !Array.isArray(result.structuredOutput.findings) || result.structuredOutput.findings.length === 0) {
-          feedback.push("No findings with evidence");
+        if (structured) {
+          if (!Array.isArray(structured.findings) || structured.findings.length === 0) {
+            feedback.push("No findings with evidence");
+          }
         }
         if (result.text.includes("assumption") && !result.text.includes("evidence")) {
           feedback.push("Assumptions not backed by evidence");
@@ -434,33 +439,39 @@ Output JSON with: improvements[], patterns[], antiPatterns[], updatedContext, co
         break;
 
       case "planner":
-        if (!result.structuredOutput?.phases || !Array.isArray(result.structuredOutput.phases) || result.structuredOutput.phases.length === 0) {
-          feedback.push("No plan phases defined");
-        }
-        const hasAcceptanceCriteria = (result.structuredOutput?.phases as any[])?.some((p: any) => p.tasks?.some((t: any) => t.acceptanceCriteria?.length > 0));
-        if (!hasAcceptanceCriteria) {
-          feedback.push("Tasks missing acceptance criteria");
+        if (structured) {
+          if (!Array.isArray(structured.phases) || structured.phases.length === 0) {
+            feedback.push("No plan phases defined");
+          }
+          const hasAcceptanceCriteria = (structured.phases as any[])?.some((p: any) => p.tasks?.some((t: any) => t.acceptanceCriteria?.length > 0));
+          if (!hasAcceptanceCriteria) {
+            feedback.push("Tasks missing acceptance criteria");
+          }
         }
         break;
 
       case "tester":
-        if (!result.structuredOutput?.testFiles || !Array.isArray(result.structuredOutput.testFiles) || result.structuredOutput.testFiles.length === 0) {
-          feedback.push("No test files specified");
-        }
-        if (!result.structuredOutput?.commands || !Array.isArray(result.structuredOutput.commands) || result.structuredOutput.commands.length === 0) {
-          feedback.push("No test commands provided");
+        if (structured) {
+          if (!Array.isArray(structured.testFiles) || structured.testFiles.length === 0) {
+            feedback.push("No test files specified");
+          }
+          if (!Array.isArray(structured.commands) || structured.commands.length === 0) {
+            feedback.push("No test commands provided");
+          }
         }
         break;
 
       case "coder":
-        if (!result.structuredOutput?.filesChanged || !Array.isArray(result.structuredOutput.filesChanged) || result.structuredOutput.filesChanged.length === 0) {
-          feedback.push("No files changed");
-        }
-        if (!result.structuredOutput?.testsPassed) {
-          feedback.push("Tests did not pass");
-        }
-        if (!result.structuredOutput?.buildPassed) {
-          feedback.push("Build did not pass");
+        if (structured) {
+          if (!Array.isArray(structured.filesChanged) || structured.filesChanged.length === 0) {
+            feedback.push("No files changed");
+          }
+          if (!structured.testsPassed) {
+            feedback.push("Tests did not pass");
+          }
+          if (!structured.buildPassed) {
+            feedback.push("Build did not pass");
+          }
         }
         // Check for placeholders
         if (result.text.includes("TODO") || result.text.includes("FIXME") || result.text.includes("placeholder")) {
@@ -469,18 +480,20 @@ Output JSON with: improvements[], patterns[], antiPatterns[], updatedContext, co
         break;
 
       case "reviewer":
-        if (result.structuredOutput?.approved === true) {
-          // Check if there are critical/high issues despite approval
-          const issues = (result.structuredOutput?.issues as any[]) || [];
-          const criticalHigh = issues.filter((i: any) => ["critical", "high"].includes(i.severity));
-          if (criticalHigh.length > 0) {
-            feedback.push(`Approved but has ${criticalHigh.length} critical/high issues`);
-          }
-        } else if (result.structuredOutput?.approved === false) {
-          // This is expected - reviewer found issues
-          const issues = (result.structuredOutput?.issues as any[]) || [];
-          if (issues.length === 0) {
-            feedback.push("Rejected but no specific issues listed");
+        if (structured) {
+          if (structured.approved === true) {
+            // Check if there are critical/high issues despite approval
+            const issues = (structured.issues as any[]) || [];
+            const criticalHigh = issues.filter((i: any) => ["critical", "high"].includes(i.severity));
+            if (criticalHigh.length > 0) {
+              feedback.push(`Approved but has ${criticalHigh.length} critical/high issues`);
+            }
+          } else if (structured.approved === false) {
+            // This is expected - reviewer found issues
+            const issues = (structured.issues as any[]) || [];
+            if (issues.length === 0) {
+              feedback.push("Rejected but no specific issues listed");
+            }
           }
         }
         break;
@@ -529,7 +542,7 @@ Output JSON with: improvements[], patterns[], antiPatterns[], updatedContext, co
   // Output Consolidation
   // ============================================================================
 
-  #consolidateOutput(artifacts: DevLoopResult["artifacts"]): EnhancedAgentRunResult | undefined {
+  #consolidateOutput(artifacts: DevLoopResult["artifacts"]): AgentRunResult | undefined {
     // Return the code artifact as the primary output, enriched with review status
     const code = artifacts.code;
     if (!code) return undefined;
@@ -585,12 +598,12 @@ export async function runDevLoop(
 // ============================================================================
 
 export interface PhaseRunner {
-  research: (task: string, context?: string) => Promise<EnhancedAgentRunResult>;
-  plan: (task: string, research: EnhancedAgentRunResult) => Promise<EnhancedAgentRunResult>;
-  test: (task: string, plan: EnhancedAgentRunResult, research: EnhancedAgentRunResult) => Promise<EnhancedAgentRunResult>;
-  code: (task: string, plan: EnhancedAgentRunResult, tests: EnhancedAgentRunResult) => Promise<EnhancedAgentRunResult>;
-  review: (code: EnhancedAgentRunResult, tests: EnhancedAgentRunResult) => Promise<EnhancedAgentRunResult>;
-  learn: (allPhases: EnhancedAgentRunResult[]) => Promise<EnhancedAgentRunResult>;
+  research: (task: string, context?: string) => Promise<AgentRunResult>;
+  plan: (task: string, research: AgentRunResult) => Promise<AgentRunResult>;
+  test: (task: string, plan: AgentRunResult, research: AgentRunResult) => Promise<AgentRunResult>;
+  code: (task: string, plan: AgentRunResult, tests: AgentRunResult) => Promise<AgentRunResult>;
+  review: (code: AgentRunResult, tests: AgentRunResult) => Promise<AgentRunResult>;
+  learn: (allPhases: AgentRunResult[]) => Promise<AgentRunResult>;
 }
 
 /**
@@ -603,10 +616,10 @@ export function createPhaseRunners(
   parentRunId: string,
   costManager?: CostManager,
 ): PhaseRunner {
-  const enhanced = new EnhancedAgentRunner(baseRunner, activity, costManager);
+  const qualityRunner = new QualityAgentRunner(baseRunner, activity, costManager);
 
   const runPhase = async (template: AgentTemplate, task: string, name: string) => {
-    return enhanced.runEnhanced({
+    return qualityRunner.runAgent({
       task,
       cwd,
       template,

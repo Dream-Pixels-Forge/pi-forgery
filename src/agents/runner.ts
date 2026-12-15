@@ -372,7 +372,7 @@ export class AgentRunner {
         const resultError = status === "timed_out" || status === "stopped"
           ? agent.error
           : missingResult
-            ? "no assistant result in Pi JSON output"
+            ? `no assistant result in Pi JSON output${stderr.trim() ? `: ${stderr.trim().slice(0, 200)}` : ""}`
             : code === 0
               ? undefined
               : stderr.slice(0, 400) || `exit ${code}`;
@@ -446,11 +446,18 @@ function parseUsage(raw: unknown): { input?: number; output?: number; cost?: num
 
 export function parsePiPrintJsonl(
   stdout: string,
-): { text?: string; value?: unknown; usage?: { input?: number; output?: number; cost?: number } } | undefined {
+): {
+  text?: string;
+  value?: unknown;
+  usage?: { input?: number; output?: number; cost?: number };
+  /** Why the final assistant message ended, when Pi reports it. */
+  stopReason?: string;
+} | undefined {
   const lines = stdout.split("\n").filter((l) => l.trim().length > 0);
   let lastText = "";
   let lastValue: unknown;
   let lastUsage: { input?: number; output?: number; cost?: number } | undefined;
+  let stopReason: string | undefined;
   for (const line of lines) {
     let obj: Record<string, unknown>;
     try {
@@ -470,6 +477,7 @@ export function parsePiPrintJsonl(
             .map((part) => String((part as Record<string, unknown>).text ?? ""))
             .join("\n");
         }
+        if (typeof message.stopReason === "string") stopReason = message.stopReason;
       }
       lastUsage = parseUsage(message?.usage) ?? lastUsage;
     }
@@ -480,5 +488,10 @@ export function parsePiPrintJsonl(
     if (obj.value !== undefined) lastValue = obj.value;
   }
   if (!lastText.trim() && lastValue === undefined) return undefined;
-  return { text: lastText, value: lastValue, usage: lastUsage };
+  return {
+    text: lastText,
+    value: lastValue,
+    usage: lastUsage,
+    ...(stopReason ? { stopReason } : {}),
+  };
 }

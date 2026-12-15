@@ -121,16 +121,16 @@ export const AgentsList = Type.Object({});
 
 /**
  * JSON Schema for `outputSchema` — a plain JSON Schema object (type: "object")
- * that the enhanced runner validates the agent's structured output against.
+ * that the quality runner validates the agent's structured output against.
  *
  * We accept it as `Type.Unknown()` here so the LLM can pass a natural JSON
  * Schema literal without TypeBox wrapping every property in its own schema
- * node. The enhanced runner validates it at runtime with its own lightweight
+ * node. The quality runner validates it at runtime with its own lightweight
  * JSON Schema checker.
  */
 export const AgentsRunEnhanced = Type.Object({
   task: Type.String({
-    description: "The natural-language task the enhanced agent should accomplish.",
+    description: "The natural-language task the agent should accomplish.",
   }),
   cwd: Type.Optional(Type.String({ description: "Working directory for the agent subprocess." })),
   model: Type.Optional(Type.String({ description: "Optional model id for the agent subprocess." })),

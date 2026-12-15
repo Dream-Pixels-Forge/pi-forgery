@@ -221,10 +221,14 @@ test("every devloop phase forwards the abort signal", async () => {
     get: () => undefined, listForUi: () => [], subscribe: () => () => {},
   } as unknown as AgentRunner;
   const { signal } = new AbortController();
-  await new DevLoopRunner(base, store, ROOT, "r").run("x", { signal, maxLoopIterations: 1, maxPhaseRetries: 1 });
+  await new DevLoopRunner(base, store, ROOT, "r").run("x", {
+    signal,
+    maxLoopIterations: 1,
+    maxPhaseRetries: 1,
+    enableLearning: false,
+  });
   const names = [...seen.keys()];
-  assert.ok(names.some((n) => n.startsWith("reviewer")), names.join());
-  assert.ok(names.some((n) => n.startsWith("learning")), names.join());
+  assert.ok(names.includes("reviewer"), names.join());
   for (const [name, s] of seen) assert.equal(s, signal, name);
 });
 

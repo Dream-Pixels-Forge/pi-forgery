@@ -254,7 +254,7 @@ console.log(`Estimated: $${estimate.estimatedCost.toFixed(4)}`);
 await cost.budget({ maxCostPerRun: 0.75, warningThreshold: 0.8 });
 
 // Run with budget auto-enforced
-const result = await agents.runEnhanced({
+const result = await agents.runAgent({
   task: "Add Stripe webhook handler with idempotency, retries, and monitoring",
   template: "coder",
   budget: { maxCostPerRun: 0.75, maxCostPerAgent: 0.20 },

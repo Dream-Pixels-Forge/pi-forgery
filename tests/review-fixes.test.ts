@@ -11,7 +11,7 @@ import { Type } from "typebox";
 import { HostCallRegistry, runForgery, runProgram, validateArgs, type HostExecCtx } from "../src/exec/runtime.js";
 import { ForgeryActivityStore } from "../src/activity/store.js";
 import { AgentRunner, appendCapped } from "../src/agents/runner.js";
-import { EnhancedAgentRunner } from "../src/agents/enhanced-runner.js";
+import { QualityAgentRunner } from "../src/agents/quality-runner.js";
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), "forgery-review-tests-"));
 test.after(() => rmSync(TEST_ROOT, { recursive: true, force: true }));
@@ -71,7 +71,7 @@ test("#2 runProgram returns promptly when the signal aborts", async () => {
   assert.ok(Date.now() - started < 1000);
 });
 
-test("#2 enhanced runner forwards its abort signal to the base runner", async () => {
+test("#2 quality runner forwards its abort signal to the base runner", async () => {
   let seen: AbortSignal | undefined;
   const base = {
     run: async (_req: unknown, signal?: AbortSignal) => {
@@ -80,8 +80,8 @@ test("#2 enhanced runner forwards its abort signal to the base runner", async ()
     },
   } as unknown as AgentRunner;
   const ac = new AbortController();
-  const enhanced = new EnhancedAgentRunner(base);
-  await enhanced.runEnhanced({ task: "t", signal: ac.signal, maxRetries: 0 });
+  const quality = new QualityAgentRunner(base);
+  await quality.runAgent({ task: "t", signal: ac.signal, maxRetries: 0 });
   assert.equal(seen, ac.signal);
 });
 

@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AgentRunner } from "../src/agents/runner.js";
-import { EnhancedAgentRunner, createEnhancedAgentRunner, type EnhancedAgentRunRequest, type AgentTemplate, TEMPLATES, withBudgetEnforcement, nonEmptyGate, noHallucinationGate, schemaValidationGate, specificityGate, completenessGate } from "../src/agents/enhanced-runner.js";
+import { QualityAgentRunner, createQualityAgentRunner, type AgentRunRequest, type AgentTemplate, TEMPLATES, withBudgetEnforcement, nonEmptyGate, noHallucinationGate, schemaValidationGate, specificityGate, completenessGate } from "../src/agents/quality-runner.js";
 import { DevLoopRunner, runDevLoop, createPhaseRunners, type DevLoopConfig } from "../src/agents/dev-loop.js";
 import { CostManager, createCostManager, type CostBudget, type CostBreakdown } from "../src/agents/cost-manager.js";
 import { ForgeryActivityStore } from "../src/activity/store.js";
@@ -216,12 +216,12 @@ test("CostManager: track global totals", () => {
 // Test Suite: Enhanced Agent Runner
 // ============================================================================
 
-test("EnhancedAgentRunner: create with cost manager", () => {
+test("QualityAgentRunner: create with cost manager", () => {
   const activity = new ForgeryActivityStore();
   const baseRunner = new AgentRunner({ piBinary: MOCK_PI_BINARY, maxConcurrent: 2 });
-  const enhancedRunner = createEnhancedAgentRunner(baseRunner, activity);
+  const qualityRunner = createQualityAgentRunner(baseRunner, activity);
   
-  const costManager = enhancedRunner.getCostManager();
+  const costManager = qualityRunner.getCostManager();
   assert.ok(costManager instanceof CostManager);
 });
 
@@ -273,8 +273,9 @@ test("Quality Gates: noHallucinationGate catches placeholders", async () => {
   assert.ok(noHallucinationGate("<your code here>") !== undefined);
   assert.ok(noHallucinationGate("implementation omitted") !== undefined);
   assert.ok(noHallucinationGate("left as an exercise") !== undefined);
-  assert.ok(noHallucinationGate("not implemented yet") !== undefined);
-  assert.ok(noHallucinationGate("coming soon") !== undefined);
+  // "not implemented" is a legitimate finding in a review, not a placeholder.
+  assert.equal(noHallucinationGate("not implemented yet"), undefined);
+  assert.equal(noHallucinationGate("coming soon"), undefined);
   assert.equal(noHallucinationGate("This is real implementation code"), undefined);
 });
 
@@ -310,8 +311,12 @@ test("", async () => {
     required: ["findings"],
   };
   
-  assert.ok(completenessGate('{"findings": []}', schema) !== undefined);
+  // An empty array is a valid answer (e.g. a clean review) unless the schema
+  // explicitly requires items via minItems.
+  assert.equal(completenessGate('{"findings": []}', schema), undefined);
   assert.equal(completenessGate('{"findings": ["item1"]}', schema), undefined);
+  const needsItems = { ...schema, properties: { findings: { type: "array", minItems: 1 } } };
+  assert.ok(completenessGate('{"findings": []}', needsItems) !== undefined);
 });
 
 // ============================================================================

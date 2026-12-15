@@ -1,7 +1,7 @@
 /**
  * Regression tests for parallel specialist agents.
  *
- * `agents.runParallel` used to hand back the enhanced runner's own generated
+ * `agents.runParallel` used to hand back the quality runner.s own generated
  * id, which is not the id the base runner registered the child process under.
  * The tool then looked the agent up with `runner.get(result.id)`, got
  * `undefined`, and never copied the worker into the activity store — so the
@@ -143,7 +143,7 @@ test("a specialist agent records its worker under the returned id", async () => 
 });
 
 test("an agent that fails its quality gates still returns a resolvable id", async () => {
-  // "too short" fails nonEmptyGate, so runEnhanced exhausts its retries and
+  // "too short" fails nonEmptyGate, so runAgent exhausts its retries and
   // takes the `failed` return path — that path used to hand back a random id.
   const { runner } = fakeRunner({ text: "nope" });
   const store = new ForgeryActivityStore();

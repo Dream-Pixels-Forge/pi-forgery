@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { ForgeryActivityStore } from "../src/activity/store.js";
 import { CostManager, createCostManager } from "../src/agents/cost-manager.js";
 import type { AgentRunner, AgentRunResult } from "../src/agents/runner.js";
-import { createEnhancedAgentRunner } from "../src/agents/enhanced-runner.js";
+import { createQualityAgentRunner } from "../src/agents/quality-runner.js";
 import { DevLoopRunner } from "../src/agents/dev-loop.js";
 import { createForgeryExecTool } from "../src/exec/tool.js";
 
@@ -262,15 +262,15 @@ test("hard-budget callback fires when recorded costs cross the limit", () => {
   assert.equal(manager.budgetStatus("run-1").overHard, true);
 });
 
-test("shared cost manager is injected into enhanced and dev-loop runners", () => {
+test("shared cost manager is injected into quality and dev-loop runners", () => {
   const store = new ForgeryActivityStore();
   const manager = createCostManager(store);
   const runner = {} as AgentRunner;
-  const enhanced = createEnhancedAgentRunner(runner, store, manager);
-  assert.equal(enhanced.getCostManager(), manager);
+  const quality = createQualityAgentRunner(runner, store, manager);
+  assert.equal(quality.getCostManager(), manager);
 
   const loop = new DevLoopRunner(runner, store, ".", "run-1", manager);
-  assert.equal((loop as any).enhancedRunner.getCostManager(), manager);
+  assert.equal((loop as any).qualityRunner.getCostManager(), manager);
 });
 
 test("forgery_exec aborts at hard budget and prevents the next spawn", async () => {
