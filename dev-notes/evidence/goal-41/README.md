@@ -7,6 +7,9 @@ Renderer captures of the `/forgery` dashboard with **three parallel agents** at
 | --- | --- |
 | `dashboard-3-agents-80.txt` / `.png` | 80 cols: turns and calls columns dropped, time column intact |
 | `dashboard-3-agents-120.txt` / `.png` | 120 cols: turns, calls, tokens, cost and time all visible |
+| `widget-3-agents-40.txt` / `.png` | 40 cols: turns/calls dropped, activity readable, time intact — the 0.5.1 fix |
+| `widget-3-agents-80.txt` / `.png` | 80 cols: turns, calls, tokens and time |
+| `widget-3-agents-120.txt` / `.png` | 120 cols: same columns, wider activity |
 
 The `.txt` captures are ANSI-stripped; the `.png` files are rendered from them.
 Both widths assert the goal-41 frame invariant — every line is exactly the

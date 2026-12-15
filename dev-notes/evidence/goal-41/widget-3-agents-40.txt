@@ -1,0 +1,5 @@
+╭─  ⠋ forgery goal 41 - three parall… ─╮
+│   ⠋  reviewer checking the d…    17s │
+│   ⠋  coder editing src/ui/da…    31s │
+│   ⠋  planner reading the spec    42s │
+╰──────────────────────────────────────╯

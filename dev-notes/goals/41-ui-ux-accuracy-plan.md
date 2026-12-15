@@ -56,7 +56,7 @@ Both closed on 2026-12-15 — tests in `tests/widget-columns.test.ts`, fix in
 
 - Golden matrix stays at widths 40/80/120; add 60 and a `NO_COLOR` variant.
 - New invariant tests: frame width == terminal width for every line (via `visibleWidth`); status counts sum to total; no nested SGR.
-- Manual check: run `/forgery` in a real Pi session with 3 parallel agents, screenshot at 80 and 120 cols, compare with goldens.
+- Manual check: run `/forgery` in a real Pi session with 3 parallel agents, screenshot at 80 and 120 cols, compare with goldens. Renderer captures for both surfaces (dashboard 80/120, widget 40/80/120) are committed in `dev-notes/evidence/goal-41/`; the by-eye pass is still a person's job.
 
 ## Order
 
