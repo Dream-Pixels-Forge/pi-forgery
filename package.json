@@ -8,6 +8,8 @@
     "typecheck": "npx tsc --noEmit",
     "lint": "pnpm run typecheck",
     "build": "node scripts/build-bundle.mjs",
+    "verify:dist": "node scripts/verify-dist.mjs",
+    "verify:install": "node scripts/verify-install.mjs",
     "test": "npx tsx --test tests/*.test.ts",
     "release:patch": "node scripts/release.mjs patch",
     "release:minor": "node scripts/release.mjs minor",

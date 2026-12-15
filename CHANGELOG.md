@@ -2,6 +2,12 @@
 
 All notable changes to pi-forgery are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Two new CI gates for the shipping artifacts: `verify:dist` imports `dist/index.js` under plain Node and asserts the extension registers `forgery_exec`, the `/forgery` command, both shortcuts, and the lifecycle hooks; `verify:install` runs the real `pi install` into a throwaway agent dir and starts an offline `pi --mode rpc` session from a clean project dir, asserting the extension factory actually ran (no API key or network needed). Both run on every PR and push to `main`; the dist check also runs on tag releases
+
+
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
