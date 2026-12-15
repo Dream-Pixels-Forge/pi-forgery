@@ -9,6 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ForgeryUiController } from "../src/ui/controller.js";
+import { ForgeryWidget } from "../src/ui/widget.js";
 import { ForgeryActivityStore } from "../src/activity/store.js";
 import { AgentRunner } from "../src/agents/runner.js";
 import { createCostManager } from "../src/agents/cost-manager.js";
@@ -123,6 +124,94 @@ test("ForgeryUiController: a stale extension context degrades instead of throwin
   const footer = state.footerFactory!(ui, stubTheme(), {});
 
   assert.doesNotThrow(() => footer.render(200));
+
+  controller.stop();
+});
+
+test("ForgeryUiController: the finished widget hides when its retention window ends", async () => {
+  const store = new ForgeryActivityStore();
+  const runner = new AgentRunner({ piBinary: "pi", maxConcurrent: 1 });
+  const controller = new ForgeryUiController(store, runner, createCostManager(store), [], {
+    retainMs: 1000,
+  });
+
+  let widgetFactory: ((tui: unknown, theme: unknown) => ForgeryWidget) | undefined;
+  let renders = 0;
+  const ui = {
+    theme: stubTheme(),
+    tui: { requestRender: () => { renders += 1; } },
+    setFooter: () => {},
+    setWidget: (_key: string, factory: unknown) => {
+      widgetFactory = factory as typeof widgetFactory;
+    },
+    setStatus: () => {},
+    notify: () => {},
+  };
+
+  // Capture the heartbeat callback instead of waiting a real second for it.
+  const realSetInterval = globalThis.setInterval;
+  let heartbeat: (() => void) | undefined;
+  (globalThis as unknown as { setInterval: typeof setInterval }).setInterval = ((fn: () => void) => {
+    heartbeat = fn;
+    return { unref() {} } as unknown as NodeJS.Timeout;
+  }) as typeof setInterval;
+  try {
+    controller.start({ ui, cwd: "/tmp/project" } as unknown as ExtensionContext);
+    await flush();
+  } finally {
+    (globalThis as unknown as { setInterval: typeof setInterval }).setInterval = realSetInterval;
+  }
+  assert.ok(heartbeat, "controller scheduled its heartbeat");
+  const widget = widgetFactory!({}, stubTheme());
+
+  store.start("run-1", { name: "demo" });
+  controller.refresh();
+  assert.ok(widget.render(80).length > 0, "visible while running");
+
+  store.finish("run-1", true);
+  controller.refresh();
+  assert.ok(widget.render(80).length > 0, "retained briefly after finishing");
+
+  await new Promise((resolve) => setTimeout(resolve, 1100)); // past retainMs and any pending refresh
+  assert.ok(widget.render(80).length > 0, "no refresh ran, so the card is still drawn");
+  const before = renders;
+  heartbeat!();
+
+  assert.equal(widget.render(80).length, 0, "hidden once retention expires");
+  assert.ok(renders > before, "the TUI is repainted so the card actually leaves");
+
+  controller.stop();
+});
+
+test("ForgeryUiController.configure applies retainMs before the widget mounts", async () => {
+  const store = new ForgeryActivityStore();
+  const runner = new AgentRunner({ piBinary: "pi", maxConcurrent: 1 });
+  const controller = new ForgeryUiController(store, runner, createCostManager(store), []);
+  controller.configure({ retainMs: 0 }); // hide as soon as the run ends
+
+  let widgetFactory: ((tui: unknown, theme: unknown) => ForgeryWidget) | undefined;
+  const ui = {
+    theme: stubTheme(),
+    tui: { requestRender: () => {} },
+    setFooter: () => {},
+    setWidget: (_key: string, factory: unknown) => {
+      widgetFactory = factory as typeof widgetFactory;
+    },
+    setStatus: () => {},
+    notify: () => {},
+  };
+
+  controller.start({ ui, cwd: "/tmp/project" } as unknown as ExtensionContext);
+  await flush();
+  const widget = widgetFactory!({}, stubTheme());
+
+  store.start("run-1", { name: "demo" });
+  controller.refresh();
+  assert.ok(widget.render(80).length > 0, "visible while running");
+
+  store.finish("run-1", true);
+  controller.refresh();
+  assert.equal(widget.render(80).length, 0, "retainMs 0 hides immediately");
 
   controller.stop();
 });

@@ -19,7 +19,7 @@
 import type { TSchema, Static } from "typebox";
 import { Value } from "typebox/value";
 import type { ForgeryActivityStore } from "../activity/store";
-import type { ForgeryActivityMetrics } from "../activity/types";
+import type { ForgeryActivityMetrics, ForgeryRunDisplay } from "../activity/types";
 import { safeJson, safeText } from "../ui/format";
 
 /** A validated host call descriptor. */
@@ -46,6 +46,8 @@ export interface HostExecCtx {
   activity: ForgeryActivityStore;
   /** Working directory of the active Pi session. */
   cwd: string;
+  /** Widget header name/description for this run (forgery_exec `display`). */
+  display?: ForgeryRunDisplay;
   /** When true, host calls validate args but do not execute — used for dry-run mode. */
   dryRun?: boolean;
 }
@@ -380,7 +382,7 @@ export async function runForgery(
     return { ok: false, error: result.error ?? "unknown", preview: safeText(result.error ?? "") };
   }
 
-  store.start(ctx.runId, undefined, undefined, ctx.cwd);
+  store.start(ctx.runId, ctx.display, undefined, ctx.cwd);
   const result = await runProgram(code, registry, ctx, signal);
   if (result.ok) {
     store.finish(ctx.runId, true);

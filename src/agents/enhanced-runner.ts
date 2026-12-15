@@ -1027,6 +1027,10 @@ export class EnhancedAgentRunner {
     const id = randomUUID();
     const maxRetries = req.maxRetries ?? 2;
     const template = req.template ? TEMPLATES[req.template] : TEMPLATES.general;
+    /** Worker label shown in the widget/dashboard. Specialist refs such as
+     *  `agents.coder` set `template`, so the row reads "coder", not
+     *  "enhanced-coder". */
+    const agentName = req.name ?? req.template ?? "agent";
 
     // Build the complete system prompt
     const systemPrompt = this.#buildSystemPrompt(req, template);
@@ -1046,7 +1050,7 @@ export class EnhancedAgentRunner {
       const check = enforcement.checkBeforeRun(estimate.estimatedCost);
       if (!check.allowed) {
         return {
-          id: randomUUID(),
+          id,
           status: "failed",
           text: "",
           error: check.reason ?? "Budget exceeded",
@@ -1073,13 +1077,17 @@ export class EnhancedAgentRunner {
     let lastOutput = req.previousOutput ?? "";
     let lastFeedback = req.previousFeedback ?? "";
     let attempts = 0;
+    /** The id the base runner registered the last attempt under. Callers
+     *  resolve the agent through `runner.get(result.id)`, so the enhanced
+     *  result must carry the base id — not the id generated before spawning. */
+    let resultId: string = id;
     let validationErrors: string[] = [];
     let qualityGateFailures: string[] = [];
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (req.signal?.aborted) {
         return {
-          id,
+          id: resultId,
           status: "stopped",
           text: lastOutput,
           error: "aborted",
@@ -1090,7 +1098,7 @@ export class EnhancedAgentRunner {
       }
       if (req.parentRunId && this.costManager.budgetStatus(req.parentRunId).overHard) {
         return {
-          id,
+          id: resultId,
           status: "failed",
           text: lastOutput,
           error: "budget exceeded",
@@ -1111,10 +1119,11 @@ export class EnhancedAgentRunner {
         model: req.model,
         timeoutMs: req.timeoutMs,
         systemPrompt,
-        name: req.name ?? `enhanced-${req.template ?? "general"}`,
+        name: agentName,
         parentId: req.parentId,
         runId: req.parentRunId,
       }, req.signal);
+      resultId = baseResult.id;
 
       // Record cost if usage available
       if (baseResult.usage && req.parentRunId) {
@@ -1129,7 +1138,7 @@ export class EnhancedAgentRunner {
         );
         this.costManager.recordAgentCost({
           agentId: baseResult.id,
-          agentName: req.name ?? `enhanced-${req.template ?? "general"}`,
+          agentName,
           template: req.template,
           model,
           breakdown,
@@ -1173,7 +1182,6 @@ export class EnhancedAgentRunner {
       if (validationErrors.length === 0 && qualityGateFailures.length === 0) {
         return {
           ...baseResult,
-          id,
           attempts,
           validationErrors: validationErrors.length > 0 ? validationErrors : undefined,
           qualityGateFailures: qualityGateFailures.length > 0 ? qualityGateFailures : undefined,
@@ -1187,7 +1195,7 @@ export class EnhancedAgentRunner {
 
     // All retries exhausted
     return {
-      id,
+      id: resultId,
       status: "failed",
       text: lastOutput,
       error: `Failed after ${attempts} attempts. Validation: ${validationErrors.join("; ")}. Quality: ${qualityGateFailures.join("; ")}`,

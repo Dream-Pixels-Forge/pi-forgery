@@ -254,3 +254,19 @@ test("runForgery: default (non-dry-run) behavior unchanged", async () => {
   assert.equal(store.runs().length, 1, "store run should be recorded");
   assert.deepEqual(result.value, { t: "file-content" });
 });
+
+test("runForgery passes the display name and description to the store", async () => {
+  const reg = new HostCallRegistry();
+  const store = new ForgeryActivityStore();
+  const ctx: HostExecCtx = {
+    runId: "run-display",
+    activity: store,
+    cwd: ".",
+    display: { name: "nightly audit", description: "three workers" },
+  };
+  const result = await runForgery(`return 1;`, reg, store, ctx, new AbortController().signal);
+  assert.equal(result.ok, true);
+  const run = store.get("run-display");
+  assert.equal(run?.name, "nightly audit");
+  assert.equal(run?.description, "three workers");
+});
