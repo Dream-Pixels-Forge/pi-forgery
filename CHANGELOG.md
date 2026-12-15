@@ -5,7 +5,7 @@ All notable changes to pi-forgery are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.2] — 2026-12-15
 
 ### Fixed
 - Agent quality gates no longer reject valid work: fenced / prefixed JSON is now extracted before schema checks, `"not implemented"` is no longer treated as a hallucination marker, and an empty array (e.g. a clean review with zero issues) passes the completeness gate unless the schema sets `minItems`
@@ -56,7 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The bash guardrail also covers `pi.exec`, `git push --force`, `mkfs.*` and redirects into system folders
 - Retrying an agent sends its full task; an agent that cannot be spawned is shown as failed
 - Agent calls left unawaited when a run is aborted no longer raise an unhandled rejection
-
 ## [0.4.1] — 2026-11-24
 
 ### Added
@@ -65,9 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Issue #27: connect budget config, accounting, and execution abort — single shared `CostManager` injected across basic/enhanced/dev-loop/routing/UI paths; provider-total-aware cost accounting; hard-budget abort callback with pre-spawn checks; `forgery_exec` aborts at the hard budget and prevents the next spawn
-
 ## [0.4.0] — 2026-11-24
-
 ### Added
 - `forgery_exec` programmable tool + one-shot agent runs (`agents.run`)
 - Live activity widget (above editor) + status-line footer
