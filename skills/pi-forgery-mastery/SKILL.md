@@ -54,7 +54,7 @@ await devloop.run("Ship payment feature", {
 ### 1. Single Agent with Structured Output
 
 ```typescript
-const result = await agents.runEnhanced({
+const result = await agents.runAgent({
   task: "Refactor user service to use repository pattern",
   template: "coder",
   outputSchema: {

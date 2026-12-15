@@ -2,7 +2,7 @@
  * pi-forgery — Cost Management System
  *
  * Tracks, budgets, estimates, and optimizes LLM token costs across all agents.
- * Integrates with enhanced runner, dev loop, and activity store.
+ * Integrates with the quality runner, dev loop, and activity store.
  */
 
 import { ForgeryActivityStore } from "../activity/store";
@@ -543,7 +543,7 @@ export function createCostManager(activity?: ForgeryActivityStore): CostManager 
 }
 
 /**
- * Budget enforcement middleware for enhanced runner
+ * Budget enforcement middleware for the quality runner
  */
 export function withBudgetEnforcement(
   costManager: CostManager,

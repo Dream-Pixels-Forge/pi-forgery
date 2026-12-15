@@ -28,10 +28,10 @@ agents.sniper(options)
 agents.teammate(options)
 ```
 
-### Generic Enhanced Agent
+### Generic Agent
 
 ```typescript
-agents.runEnhanced({
+agents.runAgent({
   task: string,
   template: "coder" | "researcher" | "reviewer" | "planner" | "tester" | 
             "documenter" | "debugger" | "architect" | "security" | "design" | 
@@ -123,7 +123,7 @@ devloop.run(task: string, {
   success: boolean,
   iterations: number,
   phases: Array<{ phase, result, passed, feedback, metrics }>,
-  finalOutput: EnhancedAgentRunResult,
+  finalOutput: AgentRunResult,
   learningSummary: string,
   totalMetrics: { durationMs, totalTokens, totalCost, phasesCompleted },
   artifacts: { research, plan, tests, code, review, learning }
@@ -370,7 +370,7 @@ Extended with optional phases:
 
 ```
 1. cost.budget({ maxCostPerRun: 1.00 })  // Set budget
-2. agents.runEnhanced({ budget: { maxCostPerRun: 1.00 } })  // Pass to agent
+2. agents.runAgent({ budget: { maxCostPerRun: 1.00 } })  // Pass to agent
 3. Before each agent: checkBeforeRun(estimatedCost)
    - If projected > maxCostPerRun → reject
    - If projected > threshold (80%) → warn

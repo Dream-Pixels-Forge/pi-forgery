@@ -33,7 +33,7 @@ so code, tests, commits, and reviews stay aligned.
 | Term | Meaning |
 |------|---------|
 | **AgentRunner** | Spawns one-shot Pi subprocesses (`pi --print <task>`); returns `text` + `value` + `usage`; bounded concurrency + timeout. Runs appear in the snapshot as agents with status/turns/toolCalls. |
-| **CostManager** | Shared cost accounting injected into basic/enhanced/dev-loop/routing/UI paths. Provider-total-aware. `setBudget` + `budgetStatus` ("within" \| "warning" \| "exceeded"). Warns at 80% of `maxCostPerRun`, hard-stops at 100%, aborts the run and prevents the next spawn. |
+| **CostManager** | Shared cost accounting injected into basic/quality/dev-loop/routing/UI paths. Provider-total-aware. `setBudget` + `budgetStatus` ("within" \| "warning" \| "exceeded"). Warns at 80% of `maxCostPerRun`, hard-stops at 100%, aborts the run and prevents the next spawn. |
 | **dry-run mode** | `dryRun: true` on `forgery_exec`. Validates every host call's args against its schema and returns `{ planned: [{ ref, args }] }` without executing any host call or touching the store. |
 
 ## Workflow & persistence
@@ -53,7 +53,7 @@ Durable-residency actors / mesh / councils; separate provider registry or MCP br
 
 - `index.ts` — extension entry (`pi.extensions: ["./index.ts"]`)
 - `src/activity/{store.ts,types.ts,distill.ts}` — activity model + store + pattern mining
-- `src/agents/{runner.ts,enhanced-runner.ts,dev-loop.ts,cost-manager.ts,router.ts}` — agent spawning + cost
+- `src/agents/{runner.ts,quality-runner.ts,dev-loop.ts,cost-manager.ts,router.ts}` — agent spawning + cost
 - `src/exec/{runtime.ts,schemas.ts,tool.ts,display.ts}` — forgery_exec runtime + validation
 - `src/ui/{controller.ts,footer.ts,widget.ts,dashboard.ts,format.ts,contextUsageReader.ts}` — UI surface
 - `src/workflow/{engine.ts,chain.ts,resolver.ts,journal.ts,pipelines.ts,types.ts}` + `pipelines/` presets + `personas/` + `standards/`

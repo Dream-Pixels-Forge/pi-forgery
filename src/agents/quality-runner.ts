@@ -40,6 +40,7 @@ export interface SchemaProperty {
   required?: string[];
   minimum?: number;
   maximum?: number;
+  minItems?: number;
 }
 
 /** Agent specialization templates. */
@@ -59,8 +60,8 @@ export type AgentTemplate =
   | "teammate"        // Multi-analyst: frontend, backend, db, security, design, ui/ux → dev-notes/teammate-analysis/
   | "general";        // General purpose
 
-/** Configuration for an enhanced agent run. */
-export interface EnhancedAgentRunRequest {
+/** Configuration for an agent run with quality features. */
+export interface AgentRunRequest {
   task: string;
   /** Aborts the running agent and any pending retries. */
   signal?: AbortSignal;
@@ -70,7 +71,7 @@ export interface EnhancedAgentRunRequest {
   systemPrompt?: string;
   name?: string;
 
-  // Enhancements
+  // Quality features
   template?: AgentTemplate;                    // Use a built-in template
   outputSchema?: OutputSchema;                 // Validate output against schema
   maxRetries?: number;                         // Self-correction retries (default: 2)
@@ -87,24 +88,7 @@ export interface EnhancedAgentRunRequest {
 /** Quality gate function. Returns error message if gate fails, undefined if passes. */
 export type QualityGate = (output: string, schema?: OutputSchema) => string | undefined;
 
-/** Result of an enhanced agent run. */
-export interface EnhancedAgentRunResult extends AgentRunResult {
-  attempts: number;
-  validationErrors?: string[];
-  qualityGateFailures?: string[];
-  structuredOutput?: Record<string, unknown>;
-}
-
-// Re-export base types for convenience
-export interface AgentRunRequest {
-  task: string;
-  cwd?: string;
-  model?: string;
-  timeoutMs?: number;
-  systemPrompt?: string;
-  name?: string;
-}
-
+/** Result of an agent run with quality features. */
 export interface AgentRunResult {
   id: string;
   status: ForgeryAgentRecord["status"];
@@ -114,6 +98,10 @@ export interface AgentRunResult {
   usage?: { input?: number; output?: number; cost?: number };
   startedAt: number;
   finishedAt: number;
+  attempts: number;
+  validationErrors?: string[];
+  qualityGateFailures?: string[];
+  structuredOutput?: Record<string, unknown>;
 }
 
 // ============================================================================
@@ -946,8 +934,6 @@ export const noHallucinationGate: QualityGate = (output) => {
     /<your code here>/i,
     /implementation omitted/i,
     /left as an exercise/i,
-    /not implemented/i,
-    /coming soon/i,
   ];
   for (const pattern of hallucinationPatterns) {
     if (pattern.test(output)) {
@@ -957,23 +943,80 @@ export const noHallucinationGate: QualityGate = (output) => {
   return undefined;
 };
 
-/** Check output validates against JSON schema if provided. */
-export const schemaValidationGate: QualityGate = (output, schema) => {
-  if (!schema) return undefined;
-  try {
-    const parsed = JSON.parse(output);
-    // Basic schema validation (simplified - could use a real validator)
-    if (schema.type === "object" && schema.properties) {
-      for (const required of schema.required ?? []) {
-        if (!(required in parsed)) {
-          return `Schema validation failed: missing required field "${required}"`;
+/**
+ * Extract a JSON object from free-form model output.
+ *
+ * Models routinely wrap JSON in a fenced block ("```json … ```") or prefix it
+ * with a sentence. Treating that as invalid made valid agents fail their
+ * schema gates. This scans for the first balanced `{ … }` (string-aware) and
+ * parses it.
+ */
+export function parseStructuredOutput(output: string): Record<string, unknown> | undefined {
+  const trimmed = output.trim();
+  if (!trimmed) return undefined;
+
+  const candidates: string[] = [trimmed];
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
+  if (fenced?.[1]) candidates.push(fenced[1].trim());
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // fall through to balanced-brace extraction
+    }
+  }
+
+  const start = trimmed.indexOf("{");
+  if (start === -1) return undefined;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        try {
+          const parsed = JSON.parse(trimmed.slice(start, i + 1));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            return parsed as Record<string, unknown>;
+          }
+        } catch {
+          return undefined;
         }
       }
     }
-    return undefined;
-  } catch {
+  }
+  return undefined;
+}
+
+/** Check output validates against JSON schema if provided. */
+export const schemaValidationGate: QualityGate = (output, schema) => {
+  if (!schema) return undefined;
+  const parsed = parseStructuredOutput(output);
+  if (!parsed) {
     return "Output is not valid JSON (schema validation requires JSON output)";
   }
+  if (schema.type === "object" && schema.properties) {
+    for (const required of schema.required ?? []) {
+      if (!(required in parsed)) {
+        return `Schema validation failed: missing required field "${required}"`;
+      }
+    }
+  }
+  return undefined;
 };
 
 /** Check output mentions specific files/lines (for code tasks). */
@@ -989,25 +1032,39 @@ export const specificityGate: QualityGate = (output) => {
 /** Check output has minimum viable content for the template type. */
 export const completenessGate: QualityGate = (output, schema) => {
   if (!schema || !schema.properties) return undefined;
-  try {
-    const parsed = JSON.parse(output);
-    // Check that array properties have at least one item (if they exist)
-    for (const [key, prop] of Object.entries(schema.properties)) {
-      if (prop.type === "array" && parsed[key] && Array.isArray(parsed[key]) && parsed[key].length === 0) {
-        return `Required array field "${key}" is empty`;
-      }
+  const parsed = parseStructuredOutput(output);
+  if (!parsed) return undefined; // Let schemaValidationGate catch JSON errors
+  // An empty array is a valid answer (e.g. a reviewer finding no issues)
+  // unless the schema explicitly requires at least one item.
+  for (const [key, prop] of Object.entries(schema.properties)) {
+    const minItems = (prop as { minItems?: number }).minItems ?? 0;
+    if (
+      prop.type === "array" &&
+      Array.isArray(parsed[key]) &&
+      (parsed[key] as unknown[]).length < minItems
+    ) {
+      return `Required array field "${key}" needs at least ${minItems} item(s)`;
     }
-    return undefined;
-  } catch {
-    return undefined; // Let schemaValidationGate catch JSON errors
   }
+  return undefined;
 };
+
+/**
+ * Normalise an agent label to its bare role. Legacy callers passed names like
+ * "enhanced-reviewer"; the widget should read simply "reviewer".
+ */
+export function simpleAgentName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) return name;
+  const stripped = trimmed.replace(/^(?:enhanced|quality)[-_]/i, "");
+  return stripped.length > 0 ? stripped : trimmed;
+}
 
 // ============================================================================
 // Enhanced Agent Runner
 // ============================================================================
 
-export class EnhancedAgentRunner {
+export class QualityAgentRunner {
   private baseRunner: AgentRunner;
   private costManager: CostManager;
 
@@ -1021,16 +1078,21 @@ export class EnhancedAgentRunner {
     return this.costManager;
   }
 
-  /** Run an enhanced agent with all quality improvements. */
-  async runEnhanced(req: EnhancedAgentRunRequest): Promise<EnhancedAgentRunResult> {
+  /** Run an agent with all quality improvements. */
+  async runAgent(req: AgentRunRequest): Promise<AgentRunResult> {
     const startedAt = Date.now();
     const id = randomUUID();
     const maxRetries = req.maxRetries ?? 2;
     const template = req.template ? TEMPLATES[req.template] : TEMPLATES.general;
     /** Worker label shown in the widget/dashboard. Specialist refs such as
      *  `agents.coder` set `template`, so the row reads "coder", not
-     *  "enhanced-coder". */
-    const agentName = req.name ?? req.template ?? "agent";
+     *  "enhanced-coder". Legacy callers that still pass an `enhanced-*` name
+     *  are normalised to the bare role. */
+    const agentName = simpleAgentName(req.name ?? req.template ?? "agent");
+    /** Template schemas describe the expected structured result; use them to
+     *  parse output even when the caller did not pass an explicit schema. Only
+     *  an explicit `req.outputSchema` is enforced as a hard gate. */
+    const effectiveSchema = req.outputSchema ?? template.outputSchema;
 
     // Build the complete system prompt
     const systemPrompt = this.#buildSystemPrompt(req, template);
@@ -1078,7 +1140,7 @@ export class EnhancedAgentRunner {
     let lastFeedback = req.previousFeedback ?? "";
     let attempts = 0;
     /** The id the base runner registered the last attempt under. Callers
-     *  resolve the agent through `runner.get(result.id)`, so the enhanced
+     *  resolve the agent through `runner.get(result.id)`, so the quality
      *  result must carry the base id — not the id generated before spawning. */
     let resultId: string = id;
     let validationErrors: string[] = [];
@@ -1168,14 +1230,13 @@ export class EnhancedAgentRunner {
         }
       }
 
-      // If validation passes, try to parse structured output
-      let structuredOutput: Record<string, unknown> | undefined;
-      if (req.outputSchema && lastOutput) {
-        try {
-          structuredOutput = JSON.parse(lastOutput);
-        } catch {
-          validationErrors.push("Failed to parse output as JSON");
-        }
+      // If validation passes, try to parse structured output. Models often
+      // wrap JSON in a fenced code block or add a sentence of preamble, so
+      // extract the object instead of requiring the whole text to be JSON.
+      const structuredOutput: Record<string, unknown> | undefined =
+        effectiveSchema && lastOutput ? parseStructuredOutput(lastOutput) : undefined;
+      if (req.outputSchema && lastOutput && !structuredOutput) {
+        validationErrors.push("Failed to parse output as JSON");
       }
 
       // If all gates pass, we're done
@@ -1207,14 +1268,14 @@ export class EnhancedAgentRunner {
     };
   }
 
-  /** Run multiple enhanced agents in parallel with shared context. */
-  async runParallel(requests: EnhancedAgentRunRequest[]): Promise<EnhancedAgentRunResult[]> {
-    return Promise.all(requests.map((r) => this.runEnhanced(r)));
+  /** Run multiple agents in parallel with shared context. */
+  async runParallel(requests: AgentRunRequest[]): Promise<AgentRunResult[]> {
+    return Promise.all(requests.map((r) => this.runAgent(r)));
   }
 
-  /** Run a pipeline of enhanced agents (sequential, each passes context to next). */
-  async runPipeline(steps: EnhancedAgentRunRequest[]): Promise<EnhancedAgentRunResult[]> {
-    const results: EnhancedAgentRunResult[] = [];
+  /** Run a pipeline of agents (sequential, each passes context to next). */
+  async runPipeline(steps: AgentRunRequest[]): Promise<AgentRunResult[]> {
+    const results: AgentRunResult[] = [];
     let accumulatedContext = "";
 
     for (const step of steps) {
@@ -1222,7 +1283,7 @@ export class EnhancedAgentRunner {
         ...step,
         systemPrompt: (step.systemPrompt ?? "") + "\n\nPrevious step output:\n" + accumulatedContext,
       };
-      const result = await this.runEnhanced(req);
+      const result = await this.runAgent(req);
       results.push(result);
       if (result.status === "completed" && result.text) {
         accumulatedContext += `\n\n--- Step ${results.length} (${step.template ?? "general"}) ---\n${result.text}`;
@@ -1236,7 +1297,7 @@ export class EnhancedAgentRunner {
   // Private Helpers
   // ============================================================================
 
-  #buildSystemPrompt(req: EnhancedAgentRunRequest, template: typeof TEMPLATES[AgentTemplate]): string {
+  #buildSystemPrompt(req: AgentRunRequest, template: typeof TEMPLATES[AgentTemplate]): string {
     const parts: string[] = [];
 
     // Base template prompt
@@ -1268,7 +1329,7 @@ The parent run has access to the full codebase. Use tools to explore as needed.`
   }
 
   #buildTaskPrompt(
-    req: EnhancedAgentRunRequest,
+    req: AgentRunRequest,
     template: typeof TEMPLATES[AgentTemplate],
     previousOutput: string,
     feedback: string,
@@ -1340,13 +1401,13 @@ ${JSON.stringify(schema, null, 2)}`);
 // Factory Function
 // ============================================================================
 
-/** Create an enhanced agent runner wrapping the base runner. */
-export function createEnhancedAgentRunner(
+/** Create a quality agent runner wrapping the base runner. */
+export function createQualityAgentRunner(
   baseRunner: AgentRunner,
   activity?: ForgeryActivityStore,
   costManager?: CostManager,
-): EnhancedAgentRunner {
-  return new EnhancedAgentRunner(baseRunner, activity, costManager);
+): QualityAgentRunner {
+  return new QualityAgentRunner(baseRunner, activity, costManager);
 }
 
 // ============================================================================
@@ -1412,10 +1473,10 @@ export interface GitAgentOptions {
 
 /** Run a coder agent with sensible defaults. */
 export async function runCoderAgent(
-  runner: EnhancedAgentRunner,
+  runner: QualityAgentRunner,
   options: CoderAgentOptions
-): Promise<EnhancedAgentRunResult> {
-  return runner.runEnhanced({
+): Promise<AgentRunResult> {
+  return runner.runAgent({
     ...options,
     template: "coder",
     outputSchema: options.outputSchema,
@@ -1425,10 +1486,10 @@ export async function runCoderAgent(
 
 /** Run a researcher agent with sensible defaults. */
 export async function runResearcherAgent(
-  runner: EnhancedAgentRunner,
+  runner: QualityAgentRunner,
   options: ResearcherAgentOptions
-): Promise<EnhancedAgentRunResult> {
-  return runner.runEnhanced({
+): Promise<AgentRunResult> {
+  return runner.runAgent({
     ...options,
     template: "researcher",
     name: "researcher",
@@ -1437,10 +1498,10 @@ export async function runResearcherAgent(
 
 /** Run a reviewer agent with sensible defaults. */
 export async function runReviewerAgent(
-  runner: EnhancedAgentRunner,
+  runner: QualityAgentRunner,
   options: ReviewerAgentOptions
-): Promise<EnhancedAgentRunResult> {
-  return runner.runEnhanced({
+): Promise<AgentRunResult> {
+  return runner.runAgent({
     ...options,
     template: "reviewer",
     name: "reviewer",
@@ -1449,10 +1510,10 @@ export async function runReviewerAgent(
 
 /** Run a planner agent with sensible defaults. */
 export async function runPlannerAgent(
-  runner: EnhancedAgentRunner,
+  runner: QualityAgentRunner,
   options: PlannerAgentOptions
-): Promise<EnhancedAgentRunResult> {
-  return runner.runEnhanced({
+): Promise<AgentRunResult> {
+  return runner.runAgent({
     ...options,
     template: "planner",
     name: "planner",
@@ -1461,10 +1522,10 @@ export async function runPlannerAgent(
 
 /** Run a security agent with sensible defaults. */
 export async function runSecurityAgent(
-  runner: EnhancedAgentRunner,
+  runner: QualityAgentRunner,
   options: SecurityAgentOptions
-): Promise<EnhancedAgentRunResult> {
-  return runner.runEnhanced({
+): Promise<AgentRunResult> {
+  return runner.runAgent({
     ...options,
     template: "security",
     name: "security",
@@ -1473,10 +1534,10 @@ export async function runSecurityAgent(
 
 /** Run a design agent with sensible defaults. */
 export async function runDesignAgent(
-  runner: EnhancedAgentRunner,
+  runner: QualityAgentRunner,
   options: DesignAgentOptions
-): Promise<EnhancedAgentRunResult> {
-  return runner.runEnhanced({
+): Promise<AgentRunResult> {
+  return runner.runAgent({
     ...options,
     template: "design",
     name: "design",
@@ -1485,10 +1546,10 @@ export async function runDesignAgent(
 
 /** Run a git agent with sensible defaults. */
 export async function runGitAgent(
-  runner: EnhancedAgentRunner,
+  runner: QualityAgentRunner,
   options: GitAgentOptions
-): Promise<EnhancedAgentRunResult> {
-  return runner.runEnhanced({
+): Promise<AgentRunResult> {
+  return runner.runAgent({
     ...options,
     template: "git",
     name: "git",

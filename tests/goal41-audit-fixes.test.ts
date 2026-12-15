@@ -13,7 +13,7 @@ import { ForgeryActivityStore } from "../src/activity/store.js";
 import { AgentRunner, type AgentRunResult } from "../src/agents/runner.js";
 import { createCostManager } from "../src/agents/cost-manager.js";
 import { DevLoopRunner } from "../src/agents/dev-loop.js";
-import { EnhancedAgentRunner } from "../src/agents/enhanced-runner.js";
+import { QualityAgentRunner } from "../src/agents/quality-runner.js";
 import { loadConfig } from "../src/config.js";
 import { HostCallRegistry, runForgery, runProgram, type HostExecCtx } from "../src/exec/runtime.js";
 import { makeRegistry } from "../src/exec/tool.js";
@@ -138,10 +138,10 @@ test("B4 a known cost of zero is shown as a value", () => {
   assert.equal(agentUsageCells({ status: "completed", usage: { input: 1, output: 1, cost: 0 } }).cost, "$0.00");
 });
 
-test("enhanced agents belong to the run that spawned them", async () => {
+test("quality agents belong to the run that spawned them", async () => {
   let runId: string | undefined;
   const base = { run: async (req: { runId?: string }) => { runId = req.runId; return stopped(); } } as never;
-  await new EnhancedAgentRunner(base).runEnhanced({ task: "t", parentRunId: "r", maxRetries: 0 });
+  await new QualityAgentRunner(base).runAgent({ task: "t", parentRunId: "r", maxRetries: 0 });
   assert.equal(runId, "r");
 });
 
@@ -294,12 +294,12 @@ test("a program is not started when the signal is already aborted", async () => 
   delete (globalThis as any).__started;
 });
 
-test("an aborted enhanced agent is stopped, not failed, and is not retried", async () => {
+test("an aborted quality agent is stopped, not failed, and is not retried", async () => {
   let runs = 0;
   const base = { run: async () => { runs++; return stopped(); } } as never;
   for (const maxRetries of [0, 2]) {
     runs = 0;
-    const r = await new EnhancedAgentRunner(base).runEnhanced({ task: "t", maxRetries });
+    const r = await new QualityAgentRunner(base).runAgent({ task: "t", maxRetries });
     assert.deepEqual([r.status, r.error, runs], ["stopped", "aborted", 1]);
   }
 });
@@ -325,14 +325,14 @@ test("runParallel, runPipeline and devloop forward the abort signal", async () =
   assert.ok(seen.every((s) => s === signal));
 });
 
-test("an enhanced agent's tokens are counted once", async () => {
+test("a quality agent.s tokens are counted once", async () => {
   const usage = { input: 1000, output: 500, cost: 0.25 };
   const text = "A complete answer that is long enough to pass every quality gate. ".repeat(8);
   const base = {
     run: async () => ({ id: "a", status: "completed", text, usage, startedAt: 0, finishedAt: 1 }),
     get: () => undefined, listForUi: () => [], subscribe: () => () => {},
   } as unknown as AgentRunner;
-  for (const ref of ["agents.runEnhanced", "agents.coder"]) {
+  for (const ref of ["agents.runAgent", "agents.coder"]) {
     const store = new ForgeryActivityStore();
     store.start("r");
     const reg = makeRegistry(base, store, undefined, createCostManager(store));

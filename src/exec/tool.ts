@@ -29,10 +29,10 @@ import { distill } from "../activity/distill";
 import type { ForgeryRunDisplay, ForgerySubgoalStatus } from "../activity/types";
 import { AgentRunner } from "../agents/runner";
 import {
-  EnhancedAgentRunner,
-  createEnhancedAgentRunner,
-  type EnhancedAgentRunRequest,
-} from "../agents/enhanced-runner";
+  QualityAgentRunner,
+  createQualityAgentRunner,
+  type AgentRunRequest,
+} from "../agents/quality-runner";
 import {
   HostCallRegistry,
   runForgery,
@@ -139,7 +139,7 @@ export function makeRegistry(
   const costManagerParam = costManager ?? createCostManager(activity);
 
   // Enhanced agent runner for high-accuracy one-shot agents
-  const enhancedRunner = createEnhancedAgentRunner(runner, activity, costManagerParam);
+  const qualityRunner = createQualityAgentRunner(runner, activity, costManagerParam);
 
   // Shared exec helper (node:child_process — `ctx.exec` is not part of the
   // public ExtensionContext API).
@@ -528,39 +528,39 @@ export function makeRegistry(
   // ── Enhanced one-shot agents (high accuracy) ───────────────────────────
 
   registry.register({
-    ref: "agents.runEnhanced",
+    ref: "agents.runAgent",
     schema: AgentsRunEnhanced,
     kind: "agent",
     execute: async (args, hctx, signal) => {
       const task = String(args.task ?? "");
-      if (!task) return { error: "agents.runEnhanced: task is required" };
+      if (!task) return { error: "agents.runAgent: task is required" };
 
-      // Build enhanced request
-      const req: EnhancedAgentRunRequest = {
+      // Build quality request
+      const req: AgentRunRequest = {
         task,
         cwd: hctx.cwd,
         model: args.model ? String(args.model) : undefined,
         timeoutMs: args.timeoutMs ? Number(args.timeoutMs) : undefined,
         systemPrompt: args.systemPrompt ? String(args.systemPrompt) : undefined,
         name: args.name ? String(args.name) : undefined,
-        template: args.template as EnhancedAgentRunRequest["template"],
-        outputSchema: args.outputSchema as EnhancedAgentRunRequest["outputSchema"],
+        template: args.template as AgentRunRequest["template"],
+        outputSchema: args.outputSchema as AgentRunRequest["outputSchema"],
         maxRetries: args.maxRetries ? Number(args.maxRetries) : undefined,
-        qualityGates: args.qualityGates as EnhancedAgentRunRequest["qualityGates"],
+        qualityGates: args.qualityGates as AgentRunRequest["qualityGates"],
         injectContext: args.injectContext !== undefined ? Boolean(args.injectContext) : true,
-        allowedTools: args.allowedTools as EnhancedAgentRunRequest["allowedTools"],
-        budget: args.budget as EnhancedAgentRunRequest["budget"],
+        allowedTools: args.allowedTools as AgentRunRequest["allowedTools"],
+        budget: args.budget as AgentRunRequest["budget"],
         parentRunId: hctx.runId,
         parentId: hctx.runId,
         signal,
       };
 
-      const result = await enhancedRunner.runEnhanced(req);
+      const result = await qualityRunner.runAgent(req);
       const agent = runner.get(result.id);
       if (agent) activity.addAgent(agent);
       const ok = result.status === "completed";
 
-      // Usage is already on the run: the enhanced runner records it through
+      // Usage is already on the run: the quality runner records it through
       // the cost manager. Adding it here would count tokens twice.
 
       return {
@@ -614,21 +614,21 @@ export function makeRegistry(
         const task = String(args.task ?? "");
         if (!task) return { error: `${ref}: task is required` };
 
-        const req: EnhancedAgentRunRequest = {
+        const req: AgentRunRequest = {
           task,
           cwd: hctx.cwd,
           model: args.model ? String(args.model) : undefined,
           timeoutMs: args.timeoutMs ? Number(args.timeoutMs) : undefined,
           systemPrompt: args.systemPrompt ? String(args.systemPrompt) : undefined,
           template,
-          outputSchema: args.outputSchema as EnhancedAgentRunRequest["outputSchema"],
+          outputSchema: args.outputSchema as AgentRunRequest["outputSchema"],
           maxRetries: args.maxRetries ? Number(args.maxRetries) : undefined,
           parentRunId: hctx.runId,
           parentId: hctx.runId,
           signal,
         };
 
-        const result = await enhancedRunner.runEnhanced(req);
+        const result = await qualityRunner.runAgent(req);
         const agent = runner.get(result.id);
         if (agent) activity.addAgent(agent);
         const ok = result.status === "completed";
@@ -666,17 +666,17 @@ export function makeRegistry(
       const agents = Array.isArray(args.agents) ? args.agents : [];
       if (agents.length === 0) return { error: "agents.runParallel: agents array required" };
 
-      const requests: EnhancedAgentRunRequest[] = agents.map((a) => ({
+      const requests: AgentRunRequest[] = agents.map((a) => ({
         task: String(a.task),
         cwd: hctx.cwd,
-        template: a.ref.replace("agents.", "") as EnhancedAgentRunRequest["template"],
-        outputSchema: a.outputSchema as EnhancedAgentRunRequest["outputSchema"],
+        template: a.ref.replace("agents.", "") as AgentRunRequest["template"],
+        outputSchema: a.outputSchema as AgentRunRequest["outputSchema"],
         parentRunId: hctx.runId,
         parentId: hctx.runId,
         signal,
       }));
 
-      const results = await enhancedRunner.runParallel(requests);
+      const results = await qualityRunner.runParallel(requests);
       for (const result of results) {
         const agent = runner.get(result.id);
         if (agent) activity.addAgent(agent);
@@ -713,17 +713,17 @@ export function makeRegistry(
       const steps = Array.isArray(args.steps) ? args.steps : [];
       if (steps.length === 0) return { error: "agents.runPipeline: steps array required" };
 
-      const requests: EnhancedAgentRunRequest[] = steps.map((s) => ({
+      const requests: AgentRunRequest[] = steps.map((s) => ({
         task: String(s.task),
         cwd: hctx.cwd,
-        template: s.ref.replace("agents.", "") as EnhancedAgentRunRequest["template"],
-        outputSchema: s.outputSchema as EnhancedAgentRunRequest["outputSchema"],
+        template: s.ref.replace("agents.", "") as AgentRunRequest["template"],
+        outputSchema: s.outputSchema as AgentRunRequest["outputSchema"],
         parentRunId: hctx.runId,
         parentId: hctx.runId,
         signal,
       }));
 
-      const results = await enhancedRunner.runPipeline(requests);
+      const results = await qualityRunner.runPipeline(requests);
       for (const result of results) {
         const agent = runner.get(result.id);
         if (agent) activity.addAgent(agent);
@@ -805,8 +805,8 @@ export function makeRegistry(
       }),
       kind: "agent",
       execute: async (args, hctx, signal) => {
-        // This is a simplified version - the real phase runners need the enhanced runner
-        const enhanced = new EnhancedAgentRunner(runner, activity, costManagerParam);
+        // This is a simplified version - the real phase runners need the quality runner
+        const qualityRunner = new QualityAgentRunner(runner, activity, costManagerParam);
         const task = String(args.task ?? "");
         if (!task) return { error: `devloop.${phaseName}: task is required` };
 
@@ -827,14 +827,14 @@ export function makeRegistry(
           learn: "general",
         };
 
-        const result = await enhanced.runEnhanced({
+        const result = await qualityRunner.runAgent({
           task: prompt,
           cwd: hctx.cwd,
           template: templateMap[phaseName] as any,
           parentRunId: hctx.runId,
           parentId: hctx.runId,
           signal,
-          name: `devloop-${phaseName}`,
+          name: templateMap[phaseName] as any,
           maxRetries: 2,
         });
 
@@ -1426,7 +1426,7 @@ function findFiles(base: string, pattern: string): string[] {
 const PARAMS = Type.Object({
   code: Type.String({
     description:
-      "TypeScript program body that composes host tools. May call `pi.read`, `pi.bash`, `pi.edit`, `pi.write`, `pi.find`, `pi.grep`, `pi.ls`, `pi.exec`, `agents.run`, `agents.runEnhanced`, specialist agents (`agents.coder`, `agents.researcher`, `agents.reviewer`, `agents.planner`, `agents.tester`, `agents.documenter`, `agents.debugger`, `agents.architect`, `agents.security`, `agents.design`, `agents.git`, `agents.sniper`, `agents.teammate`), `agents.runParallel`, `agents.runPipeline`, `agents.list`, `agents.stop`. Independent calls run in parallel with `Promise.all`. Return the value the model should see. Top-level await is allowed.",
+      "TypeScript program body that composes host tools. May call `pi.read`, `pi.bash`, `pi.edit`, `pi.write`, `pi.find`, `pi.grep`, `pi.ls`, `pi.exec`, `agents.run`, `agents.runAgent`, specialist agents (`agents.coder`, `agents.researcher`, `agents.reviewer`, `agents.planner`, `agents.tester`, `agents.documenter`, `agents.debugger`, `agents.architect`, `agents.security`, `agents.design`, `agents.git`, `agents.sniper`, `agents.teammate`), `agents.runParallel`, `agents.runPipeline`, `agents.list`, `agents.stop`. Independent calls run in parallel with `Promise.all`. Return the value the model should see. Top-level await is allowed.",
     minLength: 1,
   }),
   display: Type.Optional(
