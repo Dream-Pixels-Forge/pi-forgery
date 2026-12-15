@@ -39,8 +39,18 @@ Rule for every item: write/update the golden or unit test first (RED), then fix.
 
 ## Follow-ups
 
-- Widget agent rows leave one trailing blank column before the right border (cosmetic, since #32).
-- Widget at 40 cols still truncates activity text to keep calls/turns; could drop those first like the dashboard.
+Both closed on 2026-12-15 — tests in `tests/widget-columns.test.ts`, fix in
+`src/ui/format.ts` (`agentRowCols`):
+
+- ~~Widget agent rows leave one trailing blank column before the right border.~~
+  The flex-column budget double-counted the activity placeholder, so every row
+  ended one cell short and `panel` padded it. The reclaimed column now goes to
+  the activity text.
+- ~~Widget at 40 cols still truncates activity text to keep calls/turns.~~ Rows
+  that carry turns/calls now need 14 columns of activity; below that those
+  columns are dropped first, like the dashboard does under 90 columns. At 40
+  cols `[que…` became `[queued]`, `read…` became `reading src/aut…`, and the
+  elapsed time still survives.
 
 ## D. Verification gates
 
