@@ -1,0 +1,5 @@
+╭────────────────────  ⠋ forgery goal 41 - three parallel agents · 3 agents · 6.2k tok · $0.09 · — ────────────────────╮
+│   ⠋  reviewer checking the diff                                                                 4   t2    900    17s │
+│   ⠋  coder editing src/ui/dashboard.ts                                                          4   t2   3.3k    31s │
+│   ⠋  planner reading the spec                                                                   4   t2     2k    42s │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

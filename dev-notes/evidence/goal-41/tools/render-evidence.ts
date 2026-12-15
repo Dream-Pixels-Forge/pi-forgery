@@ -1,12 +1,13 @@
 /**
  * One-off evidence renderer for goal 41 (dev-notes/goals/41-ui-ux-accuracy-plan.md).
- * Renders the real /forgery dashboard component with three parallel agents at
- * 80 and 120 columns, asserts the frame-width invariant, and writes the text
- * captures that are turned into PNGs. Not part of the test suite.
+ * Renders the real /forgery dashboard and the activity widget with three
+ * parallel agents, asserts that every line is exactly the terminal width, and
+ * writes the text captures that are turned into PNGs. Not part of the test suite.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { ForgeryActivityStore } from "../../../../src/activity/store.js";
 import { ForgeryDashboard } from "../../../../src/ui/dashboard.js";
+import { ForgeryWidget } from "../../../../src/ui/widget.js";
 import type { AgentRunner } from "../../../../src/agents/runner.js";
 
 const ANSI: Record<string, string> = {
@@ -22,8 +23,21 @@ const theme = {
 
 const runner = { stop: () => undefined, retry: async () => undefined } as unknown as AgentRunner;
 
+// Captures must be reproducible: the spinner frame and every duration derive from
+// the clock, so pin it while rendering to an arbitrary fixed instant.
+const FIXED_NOW = 1_700_000_000_000;
+const realNow = Date.now;
+function withFixedClock<T>(render: () => T): T {
+  Date.now = () => FIXED_NOW;
+  try {
+    return render();
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 const store = new ForgeryActivityStore();
-const now = Date.now();
+const now = FIXED_NOW;
 store.start("run-demo", { name: "goal 41 - three parallel agents" });
 
 const agents = [
@@ -56,21 +70,39 @@ const dash = new ForgeryDashboard({ requestRender: () => {} } as never, theme, {
   runner,
 });
 
+const widget = new ForgeryWidget(
+  () => theme,
+  () => store.snapshot(),
+  8,
+  undefined,
+  { activity: () => [], release: () => {}, requestRender: () => {} },
+  false,
+  () => now,
+);
+
 const strip = (line: string) => line.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
 const dir = "dev-notes/evidence/goal-41";
 mkdirSync(dir, { recursive: true });
 
 let failed = false;
-for (const width of [80, 120]) {
-  const lines = dash.render(width).map(strip);
+
+function capture(surface: "dashboard" | "widget", width: number, render: () => string[]): void {
+  const lines = withFixedClock(render).map(strip);
   const bad = lines.filter((line) => [...line].length !== width);
   if (bad.length > 0) {
     failed = true;
-    console.error(`width ${width}: ${bad.length} line(s) not exactly ${width} cells`);
+    console.error(`${surface} width ${width}: ${bad.length} line(s) not exactly ${width} cells`);
     bad.slice(0, 3).forEach((line) => console.error(`  [${[...line].length}] ${line}`));
   }
-  writeFileSync(`${dir}/dashboard-3-agents-${width}.txt`, `${lines.join("\n")}\n`);
-  console.log(`width=${width} lines=${lines.length} frameInvariant=${bad.length === 0 ? "PASS" : "FAIL"}`);
+  writeFileSync(`${dir}/${surface}-3-agents-${width}.txt`, `${lines.join("\n")}\n`);
+  console.log(
+    `${surface} width=${width} lines=${lines.length} frameInvariant=${bad.length === 0 ? "PASS" : "FAIL"}`,
+  );
 }
+
+// /forgery is a full-screen surface: 80 and 120 columns.
+for (const width of [80, 120]) capture("dashboard", width, () => dash.render(width));
+// The widget sits above the editor and is the surface narrowed in 0.5.1.
+for (const width of [40, 80, 120]) capture("widget", width, () => widget.render(width));
 
 if (failed) process.exit(1);

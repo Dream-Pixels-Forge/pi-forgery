@@ -4,6 +4,7 @@ Per-glyph fallback keeps the monospace grid: every character is drawn on a
 fixed cell, but missing code points come from a font that actually has them.
 """
 from fontTools.ttLib import TTFont as FTFont
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 FONTS = [
@@ -41,9 +42,8 @@ def draw_line(draw, text, y):
         draw.text((PAD + i * cell, y), char, font=fonts[index], fill="#e6edf3")
 
 
-for width in (80, 120):
-    with open(f"{DIR}/dashboard-3-agents-{width}.txt", encoding="utf-8") as fh:
-        text = fh.read().rstrip("\n")
+for source in sorted(Path(DIR).glob("*.txt")):
+    text = source.read_text(encoding="utf-8").rstrip("\n")
     lines = text.split("\n")
     cols = max(len(line) for line in lines)
     w = int(cell * cols) + 2 * PAD
@@ -52,8 +52,9 @@ for width in (80, 120):
     draw = ImageDraw.Draw(img)
     for i, line in enumerate(lines):
         draw_line(draw, line, PAD + i * LINE_H)
-    img.save(f"{DIR}/dashboard-3-agents-{width}.png")
-    print(f"{width}: {w}x{h} -> {DIR}/dashboard-3-agents-{width}.png")
+    target = source.with_suffix(".png")
+    img.save(target)
+    print(f"{source.name}: {w}x{h} -> {target.name}")
 
 if missing:
     print("unglyphed:", " ".join(sorted(set(missing))))
