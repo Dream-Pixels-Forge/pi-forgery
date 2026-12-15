@@ -12,10 +12,36 @@ pnpm install
 pnpm run typecheck
 pnpm test
 pnpm run build
+pnpm audit --audit-level high
 ```
 
 Typecheck and tests run against the sibling Pi host's `@earendil-works/*`
-type declarations. No network, no native dependencies.
+type declarations. No network, no native dependencies. CI runs the same steps
+plus the dependency audit, so a high-severity advisory fails the build.
+
+## Releasing
+
+Releases go through a pull request; the tag is applied to the **merge commit**,
+and pushing the tag is what publishes.
+
+```sh
+pnpm run release:patch        # bumps package.json only (patch | minor | major)
+# add the dated CHANGELOG.md section, update CONTEXT.md, commit on
+# chore/release-<version>, open a PR, let CI pass, merge
+git tag -a v<version> -m "pi-forgery v<version>" <merge-sha>
+git push origin v<version>    # runs the gates and creates the GitHub Release
+```
+
+`scripts/release.mjs` only edits `package.json`: committing, pushing and tagging
+stay explicit so nothing lands on `main` without a PR. It refuses a version that
+already has a local tag.
+
+The release job needs `contents: write`; without it the final step fails with
+403. If a tag's release fails, republish it without minting a new version:
+
+```sh
+gh workflow run release.yml -f tag=v<version> --ref main
+```
 
 ## Key implementation notes
 
