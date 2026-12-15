@@ -32,6 +32,8 @@ jobs:
         name: Unit test suite
       - run: pnpm run build
         name: Production build (dist bundle)
+      - run: pnpm run verify:dist
+        name: Dist bundle loads under plain Node (registers forgery_exec)
       - name: Verify the tag exists
         if: inputs.tag != ''
         env:

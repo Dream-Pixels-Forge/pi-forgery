@@ -28,3 +28,7 @@ jobs:
         name: Unit test suite
       - run: pnpm run build
         name: Production build (dist bundle)
+      - run: pnpm run verify:dist
+        name: Dist bundle loads under plain Node (registers forgery_exec)
+      - run: pnpm run verify:install
+        name: pi install e2e (offline; factory runs in a real session)
