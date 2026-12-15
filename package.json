@@ -9,9 +9,9 @@
     "lint": "pnpm run typecheck",
     "build": "npx tsc",
     "test": "npx tsx --test tests/*.test.ts",
-    "release:patch": "npm version patch && git push origin main && git push origin --tags",
-    "release:minor": "npm version minor && git push origin main && git push origin --tags",
-    "release:major": "npm version major && git push origin main && git push origin --tags"
+    "release:patch": "node scripts/release.mjs patch",
+    "release:minor": "node scripts/release.mjs minor",
+    "release:major": "node scripts/release.mjs major"
   },
   "keywords": [
     "pi-agent",

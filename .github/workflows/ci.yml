@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: pnpm, cache-dependency-path: pnpm-lock.yaml }
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level high
+        name: Dependency audit (high and above)
       - run: pnpm run typecheck
         name: TypeScript typecheck (strict)
       - run: pnpm test
