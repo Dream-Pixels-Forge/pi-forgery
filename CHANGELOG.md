@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-15
+
+### Fixed
+- Widget agent rows use the card's last column instead of leaving it blank, and drop `turns`/`calls` at narrow widths so the activity text stays readable (goal 41 follow-ups)
+- The release workflow can publish a GitHub Release again: the job was missing `contents: write` and had failed with 403 on every tag since v0.4.0
+- The docs site deploys again on `main`; GitHub Pages had never been enabled for the repository
+
+### Changed
+- The release workflow can republish an existing tag on demand, and refuses a tag that does not exist
+- Goal 16 and goal 41 are closed out with evidence, including three-agent dashboard captures at 80 and 120 columns; `CONTEXT.md` now names the current version
+
 ## [0.5.0] — 2026-12-12
 
 ### Added
