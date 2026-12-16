@@ -39,6 +39,7 @@ import {
   visibleCalls,
   formatStopState,
   runStopState,
+  recentActivityVisible,
 } from "./format";
 
 export const FORGERY_WIDGET_FOCUS_HINT = "focus + expand participant";
@@ -192,11 +193,7 @@ export class ForgeryWidget implements Component, Focusable {
 
   /** Whether the widget should be visible right now. */
   shouldShow(snapshot: ForgerySnapshot, retentionMs: number = 30_000): boolean {
-    const active = snapshot.runs.find((r) => r.status === "running");
-    if (active) return true;
-    const finished = snapshot.runs[0];
-    if (finished && finished.finishedAt && Date.now() - finished.finishedAt < retentionMs) return true;
-    return snapshot.agents.some((a) => a.status === "running");
+    return recentActivityVisible(snapshot, retentionMs);
   }
 
   invalidate(): void {

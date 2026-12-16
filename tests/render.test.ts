@@ -133,6 +133,11 @@ test("ForgeryFooter: completed run telemetry matches statusString", () => {
     footerCtx,
     false,
     () => 999_000,
+    "auto",
+    5,
+    // Telemetry-formatting test: the backdated run (finishedAt 193s, clock
+    // 999s) would normally be hidden by the retention policy, so opt out.
+    Number.POSITIVE_INFINITY,
   );
   const status = cleanWidth(footer.statusString());
   const custom = cleanWidth(footer.render(300).join(" "));

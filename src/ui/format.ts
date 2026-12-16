@@ -642,6 +642,24 @@ export interface RunStopState {
   killed: number;
 }
 
+/**
+ * Retention policy shared by the widget and the footer's run segment: recent
+ * activity stays surfaced for `retainMs` after the run finishes, then hides.
+ * Visible while a run or agent is running; a finished run stays for the
+ * window (so "why did it stop" remains readable) and then disappears.
+ */
+export function recentActivityVisible(
+  snap: Pick<ForgerySnapshot, "runs" | "agents">,
+  retainMs: number,
+  now: number = Date.now(),
+): boolean {
+  const active = snap.runs.find((r) => r.status === "running");
+  if (active) return true;
+  const finished = snap.runs[0];
+  if (finished && finished.finishedAt && now - finished.finishedAt < retainMs) return true;
+  return snap.agents.some((a) => a.status === "running");
+}
+
 /** Stop state for a finished run, or undefined when it was not aborted. */
 export function runStopState(
   run: { id: string; status: string; error?: string },
