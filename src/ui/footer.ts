@@ -35,6 +35,7 @@ import {
   statusGlyph,
   summarizeStatus,
   vw,
+  recentActivityVisible,
 } from "./format";
 
 export interface ForgeryFooterContext {
@@ -95,6 +96,8 @@ export class ForgeryFooter implements Component {
   #lines: "auto" | 1 | 2;
   /** Maximum context compactions before a handoff alert (1..20). */
   #compactMax: number;
+  /** ms after a run finishes that the run segment stays in the footer. */
+  #retainMs: number;
   /** Timestamp when CI entered "pending" (check in progress), null when not pending. */
   #ciPendingSince: number | null = null;
   /** Timestamp when CI left "pending" (restore animation started), null when not restoring. */
@@ -108,6 +111,7 @@ export class ForgeryFooter implements Component {
     clock = Date.now,
     lines: "auto" | 1 | 2 = "auto",
     compactMax = 5,
+    retainMs = 30_000,
   ) {
     this.theme = theme;
     this.snapshot = snapshot;
@@ -116,6 +120,7 @@ export class ForgeryFooter implements Component {
     this.clock = clock;
     this.#lines = lines;
     this.#compactMax = compactMax;
+    this.#retainMs = retainMs;
   }
 
   invalidate(): void {}
@@ -270,6 +275,9 @@ export class ForgeryFooter implements Component {
 
     // Active run / recent run segment: `◐ demo · 12 calls · 1.2k tok · $0.42 · 3m12s`.
     // Duration shows elapsed time for an active run, wall time for a finished one.
+    // A finished run leaves the footer after the retention window (same policy
+    // as the widget) — previously it stayed forever.
+    const runVisible = recentActivityVisible(snap, this.#retainMs, this.clock());
     segs.push({
       id: "run",
       // A just-stopped run keeps active priority: "why did it stop" matters.
@@ -278,7 +286,7 @@ export class ForgeryFooter implements Component {
       minWidth: 8,
       render: () => {
         const target = active ?? recent;
-        if (!target) return undefined;
+        if (!target || !runVisible) return undefined;
         const summary = summarizeStatus(snap, this.clock);
         const glyph = active
           ? renderStatus(theme, "running", Math.floor(this.clock() / 80) % 10, this.#animations)

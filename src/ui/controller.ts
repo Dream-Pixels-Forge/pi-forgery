@@ -25,6 +25,7 @@ import { ForgeryFooter, type ForgeryFooterContext } from "./footer";
 import { ForgeryWidget, type ForgeryWidgetInteraction } from "./widget";
 import {
   formatStatusSummary,
+  recentActivityVisible,
   summarizeStatus,
 } from "./format";
 import { GitBranchReader } from "../git";
@@ -89,6 +90,8 @@ export class ForgeryUiController {
   #lastCompactAt = 0;
   /** Wall-clock source for deterministic status rendering (SG-14/SG-20). */
   #clock = Date.now;
+  /** Last status string written to the built-in footer slot (dedup writes). */
+  #lastStatus?: string;
 
   constructor(
     store: ForgeryActivityStore,
@@ -171,6 +174,7 @@ export class ForgeryUiController {
     this.ctx = undefined;
     this.footer = undefined;
     this.widget = undefined;
+    this.#lastStatus = undefined;
   }
 
   /** Force a refresh now. */
@@ -189,8 +193,7 @@ export class ForgeryUiController {
 
     // Mirror a compact string into the built-in footer slot. This is also the
     // cheapest host call that asks the TUI for a frame.
-    const status = this.#statusString(snap);
-    this.ui.setStatus(STATUS_KEY, status || undefined);
+    this.#mirrorStatus(snap);
 
     this.#syncWidget(snap);
   }
@@ -257,9 +260,15 @@ export class ForgeryUiController {
       snap.runs.some((r) =>
         r.subgoals.some((s) => s.status === "running" || s.status === "blocked"),
       );
-    if (!live) return;
+    if (!live) {
+      // Re-evaluate the mirror even when idle: a finished run must decay to
+      // "forgery · idle" after its retention window instead of freezing the
+      // last completed-run summary in the built-in footer forever.
+      this.#mirrorStatus(snap);
+      return;
+    }
     this.#checkBudgets(snap);
-    this.ui.setStatus(STATUS_KEY, this.#statusString(snap) || undefined);
+    this.#mirrorStatus(snap);
   }
 
   /**
@@ -425,6 +434,7 @@ export class ForgeryUiController {
       Date.now,
       this.options.lines,
       this.options.compactMax,
+      this.options.retainMs,
     );
     // Mount: setFooter takes a factory `(tui, theme, footerData) => Component`.
     const footerRef = this.footer;
@@ -448,6 +458,20 @@ export class ForgeryUiController {
   }
 
   #statusString(snap: ForgerySnapshot): string {
-    return formatStatusSummary(summarizeStatus(snap, this.#clock));
+    // Same retention policy as the widget and the footer run segment: once
+    // the retention window has passed, the finished run no longer surfaces —
+    // the mirror reports idle rather than a stale completed-run summary.
+    const visible = recentActivityVisible(snap, this.options.retainMs, this.#clock());
+    const effective = visible ? snap : { ...snap, runs: [], agents: [] };
+    return formatStatusSummary(summarizeStatus(effective, this.#clock));
+  }
+
+  /** Write the status mirror, skipping redundant writes. */
+  #mirrorStatus(snap: ForgerySnapshot): void {
+    if (!this.ui) return;
+    const status = this.#statusString(snap) || undefined;
+    if (status === this.#lastStatus) return;
+    this.#lastStatus = status;
+    this.ui.setStatus(STATUS_KEY, status);
   }
 }
