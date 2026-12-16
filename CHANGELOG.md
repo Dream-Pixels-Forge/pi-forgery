@@ -2,6 +2,11 @@
 
 All notable changes to pi-forgery are documented in this file.
 
+## [0.5.5] — 2026-12-16
+
+### Fixed
+- A finished run no longer stays in the footer forever: the custom footer's run segment and the compact status mirrored into Pi's built-in footer both follow the same retention window as the widget (`ui.retainMs`, default 30 s) — visible while running, kept briefly after finishing (so a stop reason stays readable), then hidden. Previously the completed-run summary and its agent counts were stuck on screen until the next run
+
 ## [0.5.4] — 2026-12-15
 
 ### Added

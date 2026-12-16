@@ -63,7 +63,7 @@ Durable-residency actors / mesh / councils; separate provider registry or MCP br
 
 ## Version
 
-v0.5.4. Before any release, verify the code version (`package.json`), the git
+v0.5.5. Before any release, verify the code version (`package.json`), the git
 tag, and the GitHub Release all match; never reuse a published version. The
 package is not published to npm, so there is no registry entry to check — the
 tag and its GitHub Release are the record.
