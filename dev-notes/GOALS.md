@@ -38,7 +38,7 @@ Anti-Drift Check:
 [x] Blockers found: none
 
 RESULT: MET
-Remaining work: PR #9 open for review; merge is a separate human step.
+Remaining work: None — PR #9 merged as `01a053d`.
 
 Scope guardrails respected: no new dependencies, no new host calls beyond workflow.resolve, read-then-write on design documents only (never source code under repair), one re-audit cap per finding.
 ```
@@ -157,7 +157,7 @@ Definition of Done Check:
 
 Anti-Drift Check:
 [x] All steps re-run with real exit codes
-[ ] Blockers found: none
+[x] Blockers found: none
 
 RESULT: MET
 Remaining work: None — PR #6 merged as `0e04021`. Gate 3 complete.
@@ -204,15 +204,15 @@ Definition of Done Check:
 Anti-Drift Check:
 [x] Audit read-only, no files modified
 [x] All steps re-run with real exit codes, not executor claims
-[ ] Blockers found: none
+[x] Blockers found: none
 
 RESULT: MET
-Remaining work: PR #6 open for review; merge is a separate human step.
+Remaining work: None — PR #6 merged as `0e04021`. Gate 3 build goal superseded by the esbuild bundle (PR #60, v0.5.3).
 ```
 
 Scope observations: `engine.ts` and `pipelines.ts` changed only via `.js` import stripping (needed for dist resolution), not new engine logic. `@earendil-works/pi-agent-core: ^1.4.0` was already imported in source but undeclared in package.json — added as devDependency.
 
-**Not merged** — PR #6 is open for human review. Merge is a separate step.
+**Merged** — PR #6 merged as `0e04021` (2026-10-28).
 
 ---
 
@@ -246,85 +246,22 @@ Definition of Done Check:
 Anti-Drift Check:
 [x] Audit read-only, no files modified
 [x] All steps re-run with real exit codes, not executor claims
-[ ] Blockers found: none
+[x] Blockers found: none
 
 RESULT: MET
-Remaining work: PR #5 open for review; merge is a separate human step.
+Remaining work: None — PR #5 merged as `9387b75`. Drift-report preset complete.
 ```
 
 Scope guardrails respected: no new dependencies, no new host calls (generic engine reused), read-only analysis (never remediates), resolver loop and dedicated dashboard view deferred as Non-Goals.
 
-**Not merged** — PR #5 is open for human review. Merge is a separate step.
+**Merged** — PR #5 merged as `9387b75` (2026-10-28).
 
 ---
 
-## Goal: Add `brainstorm` workflow preset (6-lens EGM concept swarm) — v0.3.1
-
-### Objective
-Add a `drift-report` pipeline preset to the pi-forgery workflow engine, the
-EGM drift-detection mode: each phase is a Goldfish subagent (fresh zero-context
-`pi --print` subprocess) that compares a checked-in design document against the
-live codebase and reports ONLY the divergences (missing features, incomplete
-models, logic shortcuts, architectural divergence). Output is a
-`{YYYY-MM-DD}_DRIFT_REPORT.md` per design doc, consistent with egm-drift-report.
-
-### Context
-egm-drift-report skill (from `/home/dimona/.agents/egm/skills/egm_drift_report/SKILL.md`):
-for each design document — contextualize (intent, proposed changes, filenames/
-symbols mentioned), locate corresponding source files, verify current state,
-detect drift, filter to differences only, append analysis to
-`{YYYY-MM-DD}_DRIFT_REPORT.md` using file-writing tool. pi-forgery already has
-the generic engine (commits 3985e32, 2bc6c3a) that runs pipelines as fresh
-zero-context subprocesses — the Goldfish isolation contract is satisfied.
-Adding drift-report = pipeline definition + personas (codebase auditor lead +
-zoom-out + style) + 1 standard + tests.
-
-### Deliverables
-- [ ] `src/workflow/pipelines.ts` — add `DRIFT_REPORT_PIPELINE` (phases: scan
-      design docs, locate source, verify against code, report drift;
-      targetStrategy "full") and register in PIPELINES map
-- [ ] `src/workflow/personas/*-drift.md` — drift personas adapted from EGM
-  (Apache-2.0 attribution): codebase-details-drift (lead), zoom-out-drift,
-  style-drift
-- [ ] `src/workflow/standards/drift-report.md` — drift-report standard doc
-- [ ] `src/workflow/drift-runner.ts` (or in engine) — drift-specific logic:
-      enumerate dev-notes/*.md + SPEC.md/DECISIONS.md/GOALS.md as design docs,
-      for each doc locate referenced source files via grep, produce per-doc
-      report, write consolidated `{date}_DRIFT_REPORT.md`
-- [ ] `tests/workflow.test.ts` — add drift tests (pipeline registration,
-      phase count, artifact written) via fake AgentRunner
-- [ ] README.md + SKILL.md — short "drift-report" section
-- [ ] Branch `feat/forgery-drift-report-preset`, PR opened, typecheck + all
-      tests green locally
-
-### Definition of Done
-- [ ] root `npm run --silent typecheck` → exit 0
-- [ ] `npx tsx --test tests/*.test.ts` (extensions/forgery) → all pass, 0 fail
-- [ ] `grep` confirms drift-report pipeline + personas + standard bundled
-- [ ] engine test asserts drift-report pipeline runs phases and writes report
-- [ ] no new dependencies in package.json
-
-### Verification Steps
-1. `npm run --silent typecheck` → exit 0
-2. `cd extensions/forgery && npx tsx --test tests/*.test.ts` → all pass
-3. `git diff main --stat` → changes confined to extensions/forgery/
-
-### Anti-Drift Rules
-- Drift-report uses the SAME engine as `review`/`brainstorm` — no new engine
-  code, no new host calls (`workflow.run` accepts any pipeline id).
-- Personas are adaptations, not verbatim copies; keep Apache-2.0 attribution.
-- Resolver loop and dedicated dashboard view remain deferred Non-Goals.
-- TypeScript-only kernel; TypeBox-validated args only.
-- Drift report is read-only analysis — never modifies source files.
-
-### Non-Goals (follow-up goal candidates)
-- `bootstrap` preset (per egm-bootstrap)
-- Resolver loop
-- Dedicated workflow dashboard view
-- Auto-fixing drift (report only, no remediation)
-
-### Estimated Effort
-Implementation: ~400 lines + tests. Audit: ~5 min.
+> [2026-12-16 cleanup] A duplicated paste of the brainstorm goal header carrying the drift-report
+> objective/deliverables (copy-paste artifact) was removed from this spot. The authoritative
+> records are: drift-report (v0.3.2, PR #5 merged as `9387b75`) above, and brainstorm
+> (v0.3.1, PR #4 merged as `2bc6c3a`) below.
 
 ---
 
@@ -358,10 +295,10 @@ Definition of Done Check:
 Anti-Drift Check:
 [x] Audit read-only, no files modified
 [x] All steps re-run with real exit codes, not executor claims
-[ ] Blockers found: none
+[x] Blockers found: none
 
 RESULT: MET
-Remaining work: PR #4 open for review; merge is a separate human step.
+Remaining work: None — PR #4 merged as `2bc6c3a`. Brainstorm preset complete.
 ```
 
 Scope guardrails respected: no new dependencies, no new host calls (generic engine reused), resolver loop and dedicated dashboard view deferred as Non-Goals.
@@ -462,15 +399,15 @@ Definition of Done Check:
 Anti-Drift Check:
 [x] Audit read-only, no files modified
 [x] All steps re-run with real exit codes, not executor claims
-[ ] Blockers found: none
+[x] Blockers found: none
 
 RESULT: MET
-Remaining work: PR #3 open for review; merge is a separate human step.
+Remaining work: None — PR #3 merged as `3985e32`.
 ```
 
 Scope guardrails respected: one preset (`review`) only; brainstorm/drift-report/bootstrap presets, resolver loop, and dedicated dashboard view are deferred Non-Goals (see goal spec).
 
-**Not merged** — PR #3 is open for human review. Merge is a separate step (the goal-writer/goal-met pipeline authorizes "done" on the spec; merge is the reviewer's call).
+**Merged** — PR #3 merged as `3985e32` (the goal-writer/goal-met pipeline authorizes "done" on the spec; the merge happened after human review).
 
 ### Objective
 Implement a real, code-driven Goldfish review-workflow engine in pi-forgery —
