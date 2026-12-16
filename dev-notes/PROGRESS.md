@@ -3,10 +3,13 @@
 ## Current State
 - **Project:** pi-forgery
 - **Started:** 2026-06-15
-- **Current Phase:** 3 (Engineer) — complete
-- **Status:** v0.4.0 (root) / v0.3.0 (extension)
+- **Current Phase:** 3 (Engineer) — complete; ongoing maintenance + feature PRs
+- **Status:** v0.5.4 (released 2026-12-15)
 - **Repo:** https://github.com/Dream-Pixels-Forge/pi-forgery
-- **PRs:** https://github.com/Dream-Pixels-Forge/pi-forgery/pull/1, https://github.com/Dream-Pixels-Forge/pi-forgery/pull/2
+- **Recent PRs:** #57–#63 (parallel-agent/widget fixes, quality-runner rename, dist bundle, CI gates, releases v0.5.2–v0.5.4)
+
+> The "Active Tasks" list below is a historical log of past sessions, kept as-is.
+> Current truth lives in `CHANGELOG.md` and the release history.
 
 ## Phase Completion
 - [x] Phase 0: Bootstrap (GOAL.md written)
@@ -41,11 +44,11 @@
   Kitty graphics protocol is auto-enabled without requiring `PI_IMAGE_PROTOCOL` env var
   or `/forgery image-protocol` command (Goal 20).
 
-## Verification
-- Typecheck: `npx tsc --noEmit` (strict, no `skipLibCheck`) → exit 0.
-- Tests: `npx tsx --test tests/*.test.ts` → 81/81 pass, 0 skipped.
-- Build: `npm run build` → clean `dist/` bundle.
-- Live `pi -e` smoke: PASS (extension loads and responds inside pi, which already has API keys configured — no separate API key needed).
+## Verification (as of v0.5.4)
+- Typecheck: `pnpm typecheck` (`npx tsc --noEmit`, strict, no `skipLibCheck`) → exit 0.
+- Tests: `pnpm test` (`npx tsx --test tests/*.test.ts`) → 526/526 pass, 0 skipped.
+- Build: `pnpm run build` → single-file esbuild ESM bundle at `dist/index.js`, importable under plain Node (gate: `pnpm run verify:dist`).
+- Install: `pnpm run verify:install` → real `pi install` + offline RPC session, factory runs (CI gate on every PR).
 
 ## Decisions Made
 - 2026-06-15: Adopt the local DPF extension layout `extensions/forgery/index.ts`
